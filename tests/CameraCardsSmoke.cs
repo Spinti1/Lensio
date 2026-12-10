@@ -55,10 +55,12 @@ class CameraCardsSmoke {
   Directory.CreateDirectory("build");using(var image=new Bitmap(badge.Width,27)){badge.DrawToBitmap(image,new Rectangle(0,0,badge.Width,27));image.Save("build/phone-battery-charging.png");}
   var cards=(Panel)Get(f,"phoneCards");using(var image=new Bitmap(cards.Width,cards.Height)){cards.DrawToBitmap(image,cards.ClientRectangle);image.Save("build/phone-cards-fps.png");}
   System.Threading.Thread.Sleep(2100);Call(f,"RefreshPhoneBatteryIndicators");Check((int)badge.GetType().GetProperty("CameraFps").GetValue(badge,null)==0,"Stalled camera shows stale FPS");
-  Call(f,"HandlePhoneDisconnected","a");Check(Row(f,"a").Controls[1].AccessibleName=="Phone offline","Offline status stale");
-  Call(f,"HandlePhoneConnected",new PhoneDeviceInfo{Id="a",Name="Phone a",Host=""});Check(First(f)=="a","Reconnect changed priority");
+  Call(f,"HandlePhoneDisconnected","a");
+  Check(cards.Controls.Count==2&&First(f)!="a","Offline phone remained in the list");
+  Check(scene.GetLayersSnapshot().Contains(a)&&a.GetBounds()==bounds,"Disconnect discarded saved phone geometry");
+  Call(f,"HandlePhoneConnected",new PhoneDeviceInfo{Id="a",Name="Phone a",Host=""});Check(cards.Controls.Count==3&&First(f)=="a","Reconnect did not restore the card at its saved priority");
   Call(f,"SaveWorkspace");Cleanup(f);
-  var restored=new CardsForm(folder);try{Check(First(restored)=="a","Priority not restored");Check(((ListBox)Get(restored,"lbSources")).Items.Count==1,"Restored cameras appeared in Sources");var layers=((ObsScene)Get(restored,"scene")).GetLayersSnapshot();Check(layers[0].Name=="Overlay"&&layers[1].DeviceId=="a","Restored layer hierarchy wrong");}finally{Cleanup(restored);}
+  var restored=new CardsForm(folder);try{Check(((Panel)Get(restored,"phoneCards")).Controls.Count==0,"Saved offline phones appeared at startup");Check(((ListBox)Get(restored,"lbSources")).Items.Count==1,"Restored cameras appeared in Sources");var layers=((ObsScene)Get(restored,"scene")).GetLayersSnapshot();Check(layers[0].Name=="Overlay"&&layers[1].DeviceId=="a","Restored layer hierarchy wrong");}finally{Cleanup(restored);}
   Console.WriteLine("PASS camera drop ordering, overlay priority, filtered Sources, battery/charging/offline states, stable row identity, reconnect and restart persistence");return 0;
  }
 }

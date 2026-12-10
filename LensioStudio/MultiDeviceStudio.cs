@@ -35,7 +35,7 @@ namespace ApexCam
         }
         private readonly ActualFrameRate cameraFrameRate=new ActualFrameRate(),sceneFrameRate=new ActualFrameRate();
         private string measuredMainId;private long measuredMainRevision=-1;
-        private bool hasSceneComposition;
+        private volatile bool hasSceneComposition;
         private volatile bool compositionStopped;
         private void InitializeDeviceComposition()
         {
@@ -156,9 +156,15 @@ namespace ApexCam
         {
             if(phoneCards==null)return;
             while(phoneCards.Controls.Count>0)phoneCards.Controls[0].Dispose();
-            PhoneSlot[] slots;lock(devicesGate){slots=new PhoneSlot[phoneSlots.Count];phoneSlots.Values.CopyTo(slots,0);}
+            var slots = new List<PhoneSlot>();
+            lock (devicesGate) {
+                foreach (var slot in phoneSlots.Values) {
+                    // Retain saved phone slots for reconnect, but only display connected phones.
+                    if (slot.Connected || IsLocalCamera(slot.Info.Id)) slots.Add(slot);
+                }
+            }
             var order=scene.GetLayersSnapshot();
-            Array.Sort(slots,(a,b)=>order.IndexOf(a.Layer).CompareTo(order.IndexOf(b.Layer)));
+            slots.Sort((a,b)=>order.IndexOf(a.Layer).CompareTo(order.IndexOf(b.Layer)));
             int at=0;
             foreach(var slot in slots) {
                 var row=new Panel {BackColor=ColorHeaderBg,Tag=slot.Info.Id};
@@ -209,14 +215,14 @@ namespace ApexCam
                     if(slot.Layer.IsDisposed) {slot.Layer=CreatePhoneLayer(slot.Info,slot.Info.Id==mainDeviceId,0);scene.AddLayer(slot.Layer);}
                     slot.Layer.Visible=true;SelectControlledPhone(slot.Info.Id);
                 });
-                var remove=menu.Items.Add("Remove offline phone",null,(s,e) => RemoveOfflinePhone(slot.Info.Id));
-                remove.Enabled=!slot.Connected;
+                if (IsLocalCamera(slot.Info.Id) && !slot.Connected)
+                    menu.Items.Add("Remove offline webcam",null,(s,e) => RemoveOfflinePhone(slot.Info.Id));
                 ApplyMenuTheme(menu);row.ContextMenuStrip=name.ContextMenuStrip=battery.ContextMenuStrip=menu;
                 row.Disposed += (s,e) => menu.Dispose();
                 row.Top=at++*32;row.Height=29;
                 phoneCards.Controls.Add(row);
             }
-            int required=slots.Length==0?480:Math.Max(480,515+slots.Length*32);
+            int required=slots.Count==0?480:Math.Max(480,515+slots.Count*32);
             MinimumSize=new Size(640,required);
             LayoutStudioDocks();RefreshPhoneBatteryIndicators();
         }
@@ -363,6 +369,7 @@ namespace ApexCam
         }
         private void ComposeDevices()
         {
+            if(mjpegReceiver!=null && mjpegReceiver.IsRunning && (receiver==null || !receiver.IsConnected))return;
             if(!workspaceReady || compositionStopped || Interlocked.CompareExchange(ref composing,1,0)!=0)return;
             Bitmap image=null;
             try {
@@ -372,7 +379,7 @@ namespace ApexCam
                 lock(frameLock){image=compositionSpare;compositionSpare=null;}
                 if(image!=null&&(image.Width!=currentResWidth||image.Height!=currentResHeight)){image.Dispose();image=null;}
                 if(image==null)image=new Bitmap(currentResWidth,currentResHeight,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using(var g=Graphics.FromImage(image)) {g.Clear(Color.Black);scene.RenderScene(g,image.Width,image.Height);}
+                using(var g=Graphics.FromImage(image)) {g.Clear(Color.Black);scene.RenderScene(g,image.Width,image.Height,true);}
                 if(compositionStopped)return;
                 if(isVirtualCamActive && vcamBridge!=null)vcamBridge.WriteFrame(image);
                 sceneFrameRate.Tick();

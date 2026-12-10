@@ -16,10 +16,21 @@ namespace ApexCam {
   private const string Filter=CameraClassId;
   private const string LegacyObsFilter="{A3FCE0F5-3493-419F-958A-ABA1250EC20B}";
   private const string Category=@"SOFTWARE\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance\";
-  private const string Version="1.0.4";
+  private static readonly string[] CameraComponents={"lensio-virtualcam-module64.dll","lensio-virtualcam-module32.dll","lensio-placeholder.png"};
+  private static readonly Lazy<string> CameraPayloadId=new Lazy<string>(GetCameraPayloadId);
   private static readonly object usbGate=new object();
   private static string adbPath;
-  public static string DriverDirectory {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Lensio","VirtualCamera",Version);}}
+  public static string DriverDirectory {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Lensio","VirtualCamera",CameraPayloadId.Value);}}
+  private static string GetCameraPayloadId(){
+   // Each verified set gets its own directory, so an update never overwrites a loaded DLL.
+   using(var sha=System.Security.Cryptography.SHA256.Create())using(var fingerprints=new MemoryStream()){
+    foreach(string name in CameraComponents){
+     byte[] hash=sha.ComputeHash(ReadVerifiedPayload(name));
+     fingerprints.Write(hash,0,hash.Length);
+    }
+    return "payload-"+BitConverter.ToString(sha.ComputeHash(fingerprints.ToArray())).Replace("-","").ToLowerInvariant();
+   }
+  }
   private static Stream Resource(string name){var s=typeof(BundledSetup).Assembly.GetManifestResourceStream("LensioSetup."+name);if(s==null)throw new InvalidDataException("Missing setup component: "+name);return s;}
   public static byte[] ReadVerifiedPayload(string name){
    Dictionary<string,object> manifest;
@@ -84,7 +95,7 @@ namespace ApexCam {
       if(string.IsNullOrEmpty(path)||!string.Equals(Path.GetFullPath(path),Path.Combine(DriverDirectory,name),StringComparison.OrdinalIgnoreCase)||!SameFile(path,ReadVerifiedPayload(name)))return false;
      }
     }
-    return true;
+    return SameFile(Path.Combine(DriverDirectory,"lensio-placeholder.png"),ReadVerifiedPayload("lensio-placeholder.png"));
    }catch{return false;}
   }
   public static int InstallCameraElevated(){
@@ -95,7 +106,7 @@ namespace ApexCam {
      try{
       string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Lensio");
       CreateProtectedDirectory(root);CreateProtectedDirectory(Path.Combine(root,"VirtualCamera"));CreateProtectedDirectory(DriverDirectory);
-      foreach(string name in new[]{"lensio-virtualcam-module64.dll","lensio-virtualcam-module32.dll","lensio-placeholder.png"})WriteComponent(DriverDirectory,name,true);
+      foreach(string name in CameraComponents)WriteComponent(DriverDirectory,name,true);
       foreach(var view in new[]{RegistryView.Registry64,RegistryView.Registry32}){
        string name=view==RegistryView.Registry64?"lensio-virtualcam-module64.dll":"lensio-virtualcam-module32.dll";
        string registrar=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),view==RegistryView.Registry64?"System32":"SysWOW64","regsvr32.exe");
@@ -139,8 +150,11 @@ namespace ApexCam {
    try{
     using(var p=Process.Start(new ProcessStartInfo{FileName=Application.ExecutablePath,Arguments="--install-virtual-camera",WorkingDirectory=Environment.SystemDirectory,UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden})){
      p.WaitForExit();if(p.ExitCode==0&&IsCameraInstalled())return true;
+     string reason=p.ExitCode==1618?"Another Lensio camera installation is already running.":
+      p.ExitCode==5?"Windows administrator approval is required for driver installation.":
+      "Windows could not verify the LensioCam driver registration. Setup code: "+p.ExitCode+".";
+     MessageBox.Show(owner,reason+"\n\nRetry using Install / repair virtual camera from the tray menu.","Lensio camera setup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
     }
-    MessageBox.Show(owner,"Virtual camera setup did not complete. Close apps using the camera and try again from the tray menu.","Lensio camera setup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
    }catch(System.ComponentModel.Win32Exception e){if(e.NativeErrorCode!=1223)MessageBox.Show(owner,"Unable to start camera setup.","Lensio camera setup",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
    return false;
   }

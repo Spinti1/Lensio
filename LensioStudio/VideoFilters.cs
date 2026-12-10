@@ -36,6 +36,14 @@ namespace ApexCam
         private long frameRevision,scaledRevision=-1,renderedRevision=-1;
         private Bitmap pendingCameraFrame;
         public long RenderedRevision {get{return System.Threading.Interlocked.Read(ref renderedRevision);}}
+        internal bool HasVisibleCameraFrame {
+            get {
+                lock(imageLock) {
+                    return !IsDisposed && Type==SourceType.Camera && Visible && Opacity>0 &&
+                        Width>0 && Height>0 && BitmapImage!=null;
+                }
+            }
+        }
         private int scaledWidth,scaledHeight;
         private float scaledOpacity;
         private Bitmap imageCache;
@@ -186,7 +194,7 @@ namespace ApexCam
                 if(IsDisposed || !Visible || Opacity<=0)return;
                 var rect=new Rectangle((int)(X*scaleX),(int)(Y*scaleY),(int)(Width*scaleX),(int)(Height*scaleY));
                 if(rect.Width<=0 || rect.Height<=0)return;
-                if(BitmapImage==null){LensioBrand.DrawNoSignal(g,rect,Opacity);return;}
+                if(BitmapImage==null)return;
                 // Keep oversized off-canvas sources bounded; use the original renderer for extreme zooms.
                 if(rect.Width>8192 || rect.Height>8192) {
                     var state=g.Save();
@@ -448,8 +456,15 @@ namespace ApexCam
 
         public void RenderScene(Graphics g, int canvasW, int canvasH)
         {
+            RenderScene(g,canvasW,canvasH,false);
+        }
+
+        public void RenderScene(Graphics g, int canvasW, int canvasH, bool showStandby)
+        {
             lock (sceneLock)
             {
+                if(showStandby && !layers.Exists(layer=>layer.HasVisibleCameraFrame))
+                    LensioBrand.DrawNoSignal(g,new Rectangle(0,0,canvasW,canvasH));
                 for(int i=layers.Count-1;i>=0;i--) {
                     var layer=layers[i];
                     if(!layer.Visible || layer.IsDisposed)continue;

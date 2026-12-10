@@ -436,6 +436,7 @@ namespace ApexCam
                 if (mjpegReceiver != null && mjpegReceiver.IsRunning)
                 {
                     mjpegReceiver.Stop();
+                    hasSceneComposition = true;
                     btnConnectPhone.Text = "Connect";
                     btnConnectPhone.BackColor = ColorAccentCyan;
                     lblStatusPill.Text = " DISCONNECTED (Waiting)";
@@ -1798,6 +1799,7 @@ namespace ApexCam
                     SafeBeginInvoke(() =>
                     {
                         if (receiver != null && receiver.IsConnected) return;
+                        if (!connected) hasSceneComposition = true;
                         isConnected = connected;
                         lblStatusPill.Text = connected ? " CONNECTED (Streaming)" : " DISCONNECTED (Waiting)";
                         lblStatusPill.ForeColor = connected ? ColorAccentEmerald : ColorAccentRed;

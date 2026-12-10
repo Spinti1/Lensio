@@ -11,7 +11,7 @@
   <title>LensioCam</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body data-phase="off">
   <main aria-label="LensioCam">
@@ -28,6 +28,12 @@
       <button id="stop" disabled>Stop</button>
     </div>
   </main>
-  <script type="module" src="app.js?v=8"></script>
+  <dialog id="androidInstall" aria-labelledby="androidInstallTitle">
+    <h2 id="androidInstallTitle">Install LensioCam?</h2>
+    <p>Use the Android app or continue in your browser.</p>
+    <a class="install-link" href="https://github.com/Spinti1/Lensio/releases/latest/download/LensioCam.apk" target="_blank" rel="noopener noreferrer">Download Android APK</a>
+    <form method="dialog"><button autofocus>Continue in browser</button></form>
+  </dialog>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

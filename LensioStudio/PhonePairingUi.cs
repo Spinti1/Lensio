@@ -29,7 +29,8 @@ namespace ApexCam {
             qrViewButton=CreateModernButton("Camera",ColorButtonDark,0,3,76,22);
             qrViewButton.Click+=(s,e)=>{showPairingQr=!showPairingQr;LayoutPhoneCards(Math.Max(180,ctrlContent.ClientSize.Width-8));};
             dockControls.Controls.Add(pairingQrPanel);dockControls.Controls.Add(qrViewButton);
-            sourceToolTips.SetToolTip(qrCanvas,"Scan this QR with any phone. Click to enlarge. The same QR supports several devices.");
+            sourceToolTips.SetToolTip(qrViewButton,"Show or hide the pairing QR.");
+            sourceToolTips.SetToolTip(qrCanvas,"Scan to connect. Click to enlarge.");
             Disposed+=(s,e)=>{if(embeddedWebReceiver!=null)embeddedWebReceiver.Dispose();if(pairingQrImage!=null)pairingQrImage.Dispose();};
         }
         private void DrawPairingQr(Graphics graphics,Rectangle bounds){
@@ -64,7 +65,7 @@ namespace ApexCam {
             }
         }
         private void SetPairingStatus(string text){
-            if(IsDisposed)return;pairingConnectionDetails=text;pairingQrStatus.Text=text;sourceToolTips.SetToolTip(pairingQrStatus,text+"\nClick for details and retry.");
+            if(IsDisposed)return;pairingConnectionDetails=text;pairingQrStatus.Text=text;sourceToolTips.SetToolTip(pairingQrStatus,"Click for connection details.");
         }
         private void SetPairingQr(Bitmap image){var previous=pairingQrImage;pairingQrImage=image;LayoutPhoneCards(Math.Max(180,ctrlContent.ClientSize.Width-8));if(previous!=null)previous.Dispose();qrCanvas.Invalidate();}
         private void InitializePairingConnection(){

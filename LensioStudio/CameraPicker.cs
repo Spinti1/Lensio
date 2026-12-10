@@ -80,7 +80,7 @@ namespace ApexCam
                     SafeBeginInvoke(() => {
                         if(generation!=cameraCatalogGeneration) return;
                         cameraPicker.Text="Camera list unavailable - retry";
-                        sourceToolTips.SetToolTip(cameraPicker,"Install the matching LensioCam update, then click to retry. Phone HTTP port 8080 must be reachable.");
+                        sourceToolTips.SetToolTip(cameraPicker,"Camera list unavailable. Click to retry.");
                     });
                 } finally { Interlocked.Exchange(ref cameraFetchPending,0); }
             });
@@ -126,7 +126,7 @@ namespace ApexCam
                 if(id==active) {
                     selected=row;
                     cameraPicker.Text=label;
-                    sourceToolTips.SetToolTip(cameraPicker,label+"\n"+item.ToolTipText+"\nClick to choose another camera.");
+                    sourceToolTips.SetToolTip(cameraPicker,"Choose a camera lens.");
                     isFrontCam=CameraText(row,"facing")=="Front";
                     if(confirmedCameraId!=id) {
                         updatingCameraZoom=true;

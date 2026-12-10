@@ -450,7 +450,6 @@ namespace ApexCam
 
             btnTopUpdate = CreateModernButton("Check for updates", ColorAccentCyan, 0, 12, 100, 32);
             btnTopUpdate.Click += (s, e) => CheckGitHubUpdate(true);
-            sourceToolTips.SetToolTip(btnTopUpdate,"Checks GitHub over HTTPS. Downloads must match the release size and SHA-256. Setup saves your layout and updates the current installation folder. Installers are not code-signed.");
 
             btnQuickVcam = CreateModernButton("VCam: ON", ColorAccentEmerald, 0, 12, 115, 32);
             btnQuickVcam.Click += OnToggleVcam;
@@ -1069,6 +1068,7 @@ namespace ApexCam
                 TickFrequency = 10,
                 Height = 28
             };
+            sourceToolTips.SetToolTip(tbOp,"Adjust source transparency.");
             tbOp.ValueChanged += (s, e) =>
             {
                 selectedLayer.Opacity = tbOp.Value / 100.0f;
@@ -1085,6 +1085,7 @@ namespace ApexCam
             if (selectedLayer.Type == SourceType.Image)
             {
                 Button btnChangeImg = CreateModernButton(" Replace Image...", ColorButtonDark, 4, y, w, 28);
+                sourceToolTips.SetToolTip(btnChangeImg,"Choose a different image file.");
                 btnChangeImg.Click += (s, e) =>
                 {
                     using (OpenFileDialog ofd = new OpenFileDialog())

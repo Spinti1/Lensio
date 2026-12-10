@@ -19,4 +19,11 @@ button:disabled{opacity:.4;cursor:default}
 button:active:not(:disabled){filter:brightness(.92)}
 button:focus-visible{outline:2px solid #edf1fa;outline-offset:3px}
 [hidden]{display:none!important}
+#androidInstall{width:min(360px,calc(100% - 32px));max-height:calc(100% - 32px);padding:18px;border:1px solid #2d384b;border-radius:16px;background:#171e2c;color:#edf1fa}
+#androidInstall::backdrop{background:#070a0fbb}
+#androidInstall h2{margin:0;font-size:19px}
+#androidInstall p{margin:6px 0 16px;color:#c8d2e1}
+#androidInstall .install-link,#androidInstall button{display:block;width:100%;min-height:44px;padding:12px;text-align:center;border-radius:12px}
+#androidInstall .install-link{background:#56d8ed;color:#08252d;font-weight:650;text-decoration:none}
+#androidInstall form{margin-top:8px}
 @media(orientation:landscape) and (max-height:500px){main{gap:8px}button{min-height:44px}.preview{border-radius:12px}.status{top:10px;left:10px}}

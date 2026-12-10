@@ -9,6 +9,9 @@ const scanned=new URLSearchParams(location.hash.slice(1)).get('room');
 const validRoom=value=>/^[a-f0-9]{64}$/.test(value||'');
 const room=validRoom(scanned)?scanned:saved('pairRoom');
 if(scanned)history.replaceState(null,'',location.pathname+location.search);
+if(validRoom(scanned) && (navigator.userAgentData?.platform==='Android' || /\bAndroid\b/i.test(navigator.userAgent))) {
+  $('androidInstall')?.showModal?.();
+}
 let id=saved('id');
 if(!id){id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');remember('id',id);}
 const phoneId='web:'+id;

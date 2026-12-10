@@ -106,15 +106,15 @@ namespace ApexCam
             studioStatus = new StatusStrip {
                 Dock = DockStyle.None, AutoSize = false, Height = 26,
                 BackColor = ColorHeaderBg, ForeColor = ColorTextSecondary,
-                SizingGrip = false, Renderer = new StudioMenuRenderer()
+                SizingGrip = false, ShowItemToolTips = true, Renderer = new StudioMenuRenderer()
             };
             streamStatus = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft,Visible=false };
-            var panels = new ToolStripDropDownButton("Panels");
+            var panels = new ToolStripDropDownButton("Panels") {ToolTipText="Jump to a panel."};
             panels.DropDownItems.Add("Sources", null, (s,e) => lbSources.Focus());
             panels.DropDownItems.Add("Filters", null, (s,e) => cbPresets.Focus());
             panels.DropDownItems.Add("Camera / Audio", null, (s,e) => btnRes720p.Focus());
 
-            var actions = new ToolStripDropDownButton("Image");
+            var actions = new ToolStripDropDownButton("Image") {ToolTipText="Preview and alignment tools."};
             actions.DropDownItems.Add("Mirror", null, (s,e) => { mirrorH = !mirrorH; });
             actions.DropDownItems.Add("Flip", null, (s,e) => { flipV = !flipV; });
             var snap=new ToolStripMenuItem("Magnetic snapping (Alt to bypass)"){CheckOnClick=true,Checked=snapToCenter};
@@ -158,6 +158,7 @@ namespace ApexCam
             Disposed += (s,e) => sourceToolTips.Dispose();
             sourcePrevious = CreateModernButton("<", ColorButtonDark, 0, 2, 22, 22);
             sourceNext = CreateModernButton(">", ColorButtonDark, 0, 2, 22, 22);
+            InitializeControlHints();
             dockSources.Controls.Add(sourcePrevious); dockSources.Controls.Add(sourceNext);
             sourcePrevious.Click += (s,e) => { selectedLayer = null; sourcePage--; RefreshSourcesList(); };
             sourceNext.Click += (s,e) => { selectedLayer = null; sourcePage++; RefreshSourcesList(); };
@@ -167,6 +168,28 @@ namespace ApexCam
             ResumeLayout(true);
             LayoutStudioHeader();
             LayoutStudioDocks();
+        }
+
+        private void InitializeControlHints()
+        {
+            sourceToolTips.SetToolTip(btnQuickVcam, "Send the scene to LensioCam.");
+            sourceToolTips.SetToolTip(btnTopUpdate, "Check GitHub for updates.");
+            sourceToolTips.SetToolTip(lbSources, "Select a source. Right-click for properties.");
+            sourceToolTips.SetToolTip(sourcePrevious, "Previous sources page.");
+            sourceToolTips.SetToolTip(sourceNext, "Next sources page.");
+            sourceToolTips.SetToolTip(cbPresets, "Choose a camera filter.");
+            sourceToolTips.SetToolTip(btnAutoMode, "Adjust image levels automatically.");
+            sourceToolTips.SetToolTip(tbExposure, "Adjust camera exposure in the scene.");
+            sourceToolTips.SetToolTip(tbBrightness, "Lighten or darken the image.");
+            sourceToolTips.SetToolTip(tbContrast, "Adjust the difference between light and dark.");
+            sourceToolTips.SetToolTip(tbSaturation, "Adjust color intensity.");
+            sourceToolTips.SetToolTip(btnResetF, "Restore default filters.");
+            sourceToolTips.SetToolTip(btnRes720p, "Set video resolution to 720p.");
+            sourceToolTips.SetToolTip(btnRes1080p, "Set video resolution to 1080p.");
+            sourceToolTips.SetToolTip(cameraPicker, "Choose a camera lens.");
+            sourceToolTips.SetToolTip(tbZoom, "Zoom the selected camera.");
+            sourceToolTips.SetToolTip(btnTorch, "Toggle the phone flashlight.");
+            sourceToolTips.SetToolTip(btnUsb, "Connect an Android phone over USB.");
         }
 
         private void BuildStudioDocks()

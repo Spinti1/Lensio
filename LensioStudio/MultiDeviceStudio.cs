@@ -41,8 +41,8 @@ namespace ApexCam
         {
             LoadPhoneNames();
             phoneCards=new Panel {BackColor=ColorCardBg};
-            sourceToolTips.SetToolTip(btnTogglePcAudio,"PC audio is sent to the Main phone.");
-            sourceToolTips.SetToolTip(btnToggleMic,"Microphone audio is received from the Main phone.");
+            sourceToolTips.SetToolTip(btnTogglePcAudio,"Send PC audio to the main phone.");
+            sourceToolTips.SetToolTip(btnToggleMic,"Receive audio from the main phone mic.");
             ctrlContent.Controls.Add(phoneCards);
             InitializePhonePairingUi();
             compositionTimer=new FramePump(30,ComposeDevices);
@@ -188,8 +188,7 @@ namespace ApexCam
                 name.FlatAppearance.BorderSize=mainDeviceId==slot.Info.Id ? 2 : 1;
                 name.AutoEllipsis=true;
                 name.TextAlign=ContentAlignment.MiddleLeft;
-                sourceToolTips.SetToolTip(name,(slot.Connected?"":"Offline. ")+
-                    "Drag to reorder cameras: top is in front. Click to select. Right-click for properties and controls.");
+                sourceToolTips.SetToolTip(name,"Click to select. Drag to reorder.");
                 row.Controls.Add(name);
                 var battery=new PhoneBatteryIndicator {Name="PhoneBattery",BackColor=ColorHeaderBg,ForeColor=ColorTextPrimary,Font=name.Font,Tag=slot.Info.Id};
                 row.Controls.Add(battery);BindCameraDrop(battery,slot.Info.Id);
@@ -272,7 +271,7 @@ namespace ApexCam
                 if(slot.Info.Id.StartsWith("web:"))level=-1; // Safari does not expose device battery telemetry.
                 indicator.UpdateStatus(level,charging,connected,fps,!IsLocalCamera(slot.Info.Id));
                 int received=connected&&receiver!=null&&!IsLocalCamera(slot.Info.Id)?receiver.DeviceReceivedFps(slot.Info.Id):0;
-                string details=indicator.AccessibleName+(connected?"\n"+(!IsLocalCamera(slot.Info.Id)?"Received: "+received+" FPS. ":"")+"Decoded: "+decoded+" FPS. Displayed: "+fps+" FPS. Counts new camera frames only.":"");
+                string details=indicator.AccessibleName+(connected?"\n"+(!IsLocalCamera(slot.Info.Id)?"Received: "+received+" FPS. ":"")+"Decoded: "+decoded+" FPS.":"");
                 if(sourceToolTips.GetToolTip(indicator)!=details)sourceToolTips.SetToolTip(indicator,details);
             }
         }

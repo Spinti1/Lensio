@@ -30,6 +30,7 @@ peer.connectionState='connected';peer.onconnectionstatechange();assert.equal(pag
 const sent=[],channel={readyState:'open',send:value=>sent.push(JSON.parse(value))};peer.ondatachannel({channel});channel.onopen();await flush();assert.equal(sent[0].catalog.cameras.length,2);
 channel.onmessage({data:JSON.stringify({kind:'control',values:{resolution:'1080p',cameraId:'front',zoom:2,toggleTorch:true}})});await flush();
 assert.equal(page.media.at(-1).video.height.ideal,1080);assert.equal(page.media.at(-1).video.deviceId.exact,'front');assert(page.tracks[0].stopped);assert.equal(peer.sender.track.id,'front');assert.equal(peer.sender.track.settings.zoom,2);assert.equal(peer.sender.track.settings.torch,true);
+const capturesBefore=page.media.length;channel.onmessage({data:JSON.stringify({kind:"control",values:{resolution:"1080p",cameraId:"front"}})});await flush();assert.equal(page.media.length,capturesBefore,"Repeated controls must not restart capture");
 await page.elements.stop.click();assert(peer.closed);assert(page.discoveries[0].closed);assert(page.tracks.every(t=>t.stopped));assert.equal(page.wakeReleased,1);assert.equal(page.elements.localVideo.srcObject,null);assert.equal(page.elements.start.disabled,false);assert.equal(page.elements.stop.disabled,true);
 await page.elements.start.click();assert.equal(page.media.length,3);await page.elements.stop.click();
 const unpaired=setup({paired:false});await unpaired.elements.start.click();assert.equal(unpaired.media.length,0);assert.match(unpaired.elements.message.textContent,/Scan the QR/);

@@ -1,3 +1,24 @@
+// One upload and one conversion may overlap. Never accumulate a queue of encoded frames.
+export async function pumpFrames(reader,convert,deliver,stopped=()=>false) {
+  let pending=null;
+  try {
+    while(!stopped()) {
+      const {done,value:frame}=await reader.read();if(done)break;
+      let payload;
+      try {if(stopped())break;payload=convert(frame);} finally {frame.close();}
+      payload=await payload;
+      if(pending){const error=await pending;pending=null;if(error)throw error;}
+      if(stopped())break;
+      // Attach rejection handling immediately, including while the next frame is being encoded.
+      pending=Promise.resolve().then(()=>deliver(payload)).then(()=>null,error=>error);
+    }
+    if(pending){const error=await pending;pending=null;if(error)throw error;}
+  } finally {
+    try {await reader.cancel();}catch{}
+    if(pending)await pending;
+  }
+}
+
 // No hosted signaling or media relay. A pairing code is a bounded, versioned SDP envelope.
 export async function encodeCode(description) {
   const bytes = new TextEncoder().encode(JSON.stringify({v:1,type:description.type,sdp:description.sdp}));

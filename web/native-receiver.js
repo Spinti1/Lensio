@@ -1,5 +1,5 @@
 import {AutoConnect} from './auto-connect.js?v=6';
-import {gatherIce} from './protocol.js';
+import {gatherIce,pumpFrames} from './protocol.js?v=8';
 const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),room=params.get('room'),hostProof=params.get('host');
 const endpoint='https://lensio-connect.pex-am.workers.dev';
 const session=crypto.randomUUID(),peers=new Map(),retryAt=new Map();let available=[],closed=false,discovery;
@@ -20,6 +20,7 @@ async function remove(id,notify=false){
   if(notify)discovery?.cancel(id);retryAt.set(id,Date.now()+5000);report();
 }
 async function capture(p,track){
+  if(p.capturing||p.stopped)return;p.capturing=true;
   // Track processing is independent of DOM repaint and hidden-window animation timers.
   if(typeof MediaStreamTrackProcessor==='undefined'){
     try{p.worker=new Worker('./track-receiver.js',{type:'module'});p.worker.onmessage=e=>{if(e.data?.kind==='error'){status(e.data.message);remove(p.id,true);}};p.worker.postMessage({track,token,session:p.session,id:p.deviceId},[track]);return;}
@@ -27,15 +28,14 @@ async function capture(p,track){
   }
   const processor=new MediaStreamTrackProcessor({track,maxBufferSize:1});p.reader=processor.readable.getReader();
   const canvas=new OffscreenCanvas(1,1),ctx=canvas.getContext('2d',{alpha:false});let frames=0,at=performance.now(),fps=30;
-  try{while(!closed&&!p.stopped){
-    const result=await p.reader.read();if(result.done)break;const frame=result.value;
-    if(!p.deviceId){frame.close();continue;}
-    try{if(canvas.width!==frame.displayWidth||canvas.height!==frame.displayHeight){canvas.width=frame.displayWidth;canvas.height=frame.displayHeight;}ctx.drawImage(frame,0,0);}finally{frame.close();}
+  try{await pumpFrames(p.reader,async frame=>{
+    if(canvas.width!==frame.displayWidth||canvas.height!==frame.displayHeight){canvas.width=frame.displayWidth;canvas.height=frame.displayHeight;}ctx.drawImage(frame,0,0);
     const blob=await canvas.convertToBlob({type:'image/jpeg',quality:0.94});
-    if(p.stopped)break;
-    await p.bridge('/frame',blob,{'X-Device':p.deviceId,'X-Width':String(canvas.width),'X-Height':String(canvas.height),'X-Fps':String(fps),'Content-Type':'image/jpeg'});
+    return {blob,width:canvas.width,height:canvas.height};
+  },async ({blob,width,height})=>{
+    await p.bridge('/frame',blob,{'X-Device':p.deviceId,'X-Width':String(width),'X-Height':String(height),'X-Fps':String(fps),'Content-Type':'image/jpeg'});
     frames++;const elapsed=performance.now()-at;if(elapsed>1000){fps=Math.max(1,Math.min(60,Math.round(frames*1000/elapsed)));at=performance.now();frames=0;}
-  }}catch(e){if(!p.stopped){status(e.message);remove(p.id,true);}}
+  },()=>closed||p.stopped);}catch(e){if(!p.stopped){status(e.message);remove(p.id,true);}}
 }
 async function commands(p){
   if(p.stopped||!p.deviceId)return;

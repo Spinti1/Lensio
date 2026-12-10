@@ -62,8 +62,10 @@ async function catalog(){
 
 async function control(values,run){
   if(run!==session||!stream)return;
-  if(values.resolution)resolution=String(values.resolution).startsWith('1080')?'1080':'720';
-  if(values.cameraId||values.resolution)await capture(values.cameraId||cameraId,run);
+  const nextResolution=values.resolution?(String(values.resolution).startsWith('1080')?'1080':'720'):resolution;
+  const needsCapture=nextResolution!==resolution||(values.cameraId&&values.cameraId!==cameraId);
+  resolution=nextResolution;
+  if(needsCapture)await capture(values.cameraId||cameraId,run);
   if(run!==session)return;
   const track=stream?.getVideoTracks()[0],caps=track?.getCapabilities?track.getCapabilities():{};
   if(track&&values.zoom!==undefined&&caps.zoom)await track.applyConstraints({advanced:[{zoom:Math.max(caps.zoom.min,Math.min(caps.zoom.max,Number(values.zoom)))}]});

@@ -28,6 +28,8 @@ jobs:
         run: node tests/discovery.test.mjs
       - name: Validate phone camera controls
         run: node tests/phone-camera.test.mjs
+      - name: Validate bounded frame pipeline
+        run: node tests/web-frame-pump.test.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

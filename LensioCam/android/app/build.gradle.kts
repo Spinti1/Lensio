@@ -14,8 +14,8 @@ android {
         applicationId = "com.apexcam"
         minSdk = 26
         targetSdk = 34
-        versionCode = 55
-        versionName = "2.11.14"
+        versionCode = 56
+        versionName = "2.11.15"
         externalNativeBuild { ndkBuild { arguments += listOf("APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true") } }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

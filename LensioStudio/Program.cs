@@ -1,18 +1,53 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("2.11.17.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.11.17.0")]
+[assembly: System.Reflection.AssemblyVersion("2.11.18.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.11.18.0")]
 [assembly: System.Reflection.AssemblyTitle("LensioStudio")]
 [assembly: System.Reflection.AssemblyProduct("LensioStudio")]
 [assembly: System.Reflection.AssemblyDescription("LensioStudio virtual camera and audio studio")]
 
 namespace ApexCam
 {
+    internal static class StudioLog
+    {
+        private const long MaxFileBytes = 1024 * 1024;
+        private static readonly object Gate = new object();
+
+        public static void Event(string category, string message) { Write("app.log", category, message); }
+        public static void Error(string category, Exception error) { Write("crash.log", category, error.ToString()); }
+
+        private static void Write(string fileName, string category, string message)
+        {
+            try
+            {
+                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LensioStudio", "logs");
+                if (message.Length > 4096) message = message.Substring(0, 4096);
+                string entry = DateTimeOffset.Now.ToString("o") + " [" + category + "] " + message + Environment.NewLine;
+                int entryBytes = System.Text.Encoding.UTF8.GetByteCount(entry);
+                lock (Gate)
+                {
+                    Directory.CreateDirectory(directory);
+                    string path = Path.Combine(directory, fileName);
+                    var current = new FileInfo(path);
+                    if (current.Exists && current.Length + entryBytes > MaxFileBytes)
+                    {
+                        string previous = path + ".1";
+                        File.Delete(previous);
+                        File.Move(path, previous);
+                    }
+                    File.AppendAllText(path, entry);
+                }
+            }
+            catch { /* Diagnostics must not interrupt streaming or startup. */ }
+        }
+    }
+
     static class Program
     {
         [DllImport("user32.dll")]
@@ -66,11 +101,12 @@ namespace ApexCam
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (s, ev) =>
                 {
-                    try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash.log"), DateTime.Now + " ThreadException: " + ev.Exception.ToString() + "\n"); } catch { }
+                    StudioLog.Error("UI", ev.Exception);
                 };
                 AppDomain.CurrentDomain.UnhandledException += (s, ev) =>
                 {
-                    try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash.log"), DateTime.Now + " UnhandledException: " + ev.ExceptionObject.ToString() + "\n"); } catch { }
+                    var error = ev.ExceptionObject as Exception;
+                    if (error != null) StudioLog.Error("Unhandled exception", error);
                 };
 
                 Application.EnableVisualStyles();

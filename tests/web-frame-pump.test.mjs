@@ -19,4 +19,17 @@ assert.equal(released,1);assert.equal(cleanup,1);
 let count=0;
 await assert.rejects(pumpFrames({async read(){return {value:{close(){count++;}}};},async cancel(){}},()=>({}),async()=>{throw Error('receiver failed');}),/receiver failed/);
 assert(count<=2,'Failure must not accumulate frames');
+const timestamps=[0,0,1000,1000,2000], delivered=[];
+let duplicatesClosed=0;
+await pumpFrames({
+  async read(){return timestamps.length?{value:{timestamp:timestamps.shift(),close(){duplicatesClosed++;}}}:{done:true};},
+  async cancel(){}
+},frame=>frame.timestamp,async time=>delivered.push(time));
+assert.deepEqual(delivered,[0,1000,2000]);
+assert.equal(duplicatesClosed,5);
+let cancelRead;
+await assert.rejects(pumpFrames({
+  read(){return new Promise(resolve=>{cancelRead=resolve;});},
+  async cancel(){cancelRead({done:true});}
+},()=>{throw Error('No frame expected');},async()=>{},()=>false,20),/stopped producing frames/);
 console.log('PASS bounded frame pipeline, overlapping conversion/upload, ordering, prompt frame release and error cleanup');

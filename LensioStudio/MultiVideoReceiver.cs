@@ -97,7 +97,7 @@ namespace ApexCam
                     }
                     first=null;
                 } else if(magic[0]!=65 || magic[1]!=80 || magic[2]!=67 || magic[3]!=77)throw new InvalidDataException();
-                entry=new Entry {Info=new PhoneDeviceInfo{Id=id,Name=name,Host=host,Version=version},Core=new VideoReceiverCore {DeviceLabel=id},Ticket=ticket};
+                entry=new Entry {Info=new PhoneDeviceInfo{Id=id,Name=name,Host=host,Version=version},Core=new VideoReceiverCore(),Ticket=ticket};
                 Entry old=null;
                 lock(gate) {
                     pending.Remove(client);
@@ -133,7 +133,7 @@ namespace ApexCam
                 };
                 owner.Core.Adopt(client,first);
                 if(offersAvc&&AvcVideoDecoder.Available)owner.Core.SendControl("{\"videoCodec\":\"h264\",\"videoProtocol\":1}");
-                try{File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"app.log"),DateTime.Now+" - [Video] Phone version="+version+" AVC offered="+offersAvc+" decoder available="+AvcVideoDecoder.Available+Environment.NewLine);}catch{}
+                StudioLog.Event("Video", "Camera connected. AVC offered=" + offersAvc + ", decoder available=" + AvcVideoDecoder.Available);
                 var added=OnDeviceConnected;if(added!=null)added(owner.Info);
                 var connectedEvent=OnDeviceConnectionStateChanged;if(connectedEvent!=null)connectedEvent(id,true);
                 var legacy=OnClientConnected;if(legacy!=null)legacy(host,endpoint.Port);

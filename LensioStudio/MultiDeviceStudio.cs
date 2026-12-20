@@ -88,8 +88,6 @@ namespace ApexCam
                 if(isPcAudioStreaming)SendPhoneControl(info.Id,"{\"streamPcAudio\":true}");
                 if(isMicStreaming)SendPhoneControl(info.Id,"{\"enableMic\":true}");
             }
-            try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"app.log"),
-                DateTime.Now+" - [Phone] "+info.Name+" id="+info.Id+" host="+info.Host+Environment.NewLine); } catch {}
             showPairingQr=false;
             RefreshPhoneCards();
             RefreshSourcesList();
@@ -343,12 +341,15 @@ namespace ApexCam
         }
         private void ProcessDeviceFrame(string id,Bitmap raw,int battery,bool charging,float temp,int fps,int rtt)
         {
-            PhoneSlot slot;lock(devicesGate){if(!phoneSlots.TryGetValue(id,out slot))return;}
+            PhoneSlot slot;lock(devicesGate){if(!phoneSlots.TryGetValue(id,out slot)||!slot.Connected)return;}
             if(compositionStopped)return;
             Bitmap filtered=VideoFilters.ApplyFiltersAndTransform(raw,currentFilter,1f,mirrorH,flipV,
                 brightnessVal,contrastVal,saturationVal,exposureVal,isAutoMode,raw.Width,raw.Height);
+            if(filtered==null)return;
             bool portrait=raw.Height>raw.Width;
             lock(devicesGate){
+                PhoneSlot current;
+                if(!phoneSlots.TryGetValue(id,out current)||current!=slot||!slot.Connected){filtered.Dispose();return;}
                 if(slot.Portrait!=portrait){
                     var bounds=slot.Layer.GetBounds();float centerX=bounds.X+bounds.Width/2,centerY=bounds.Y+bounds.Height/2;
                     float aspect=raw.Width/(float)raw.Height;
@@ -362,8 +363,8 @@ namespace ApexCam
                     slot.Portrait=portrait;
                 }
                 slot.Layer.SetCameraFrame(filtered);
+                slot.Battery=battery;slot.Fps=fps;slot.Temperature=temp;slot.Charging=charging;slot.DecodedRate.Tick();
             }
-            lock(devicesGate){slot.Battery=battery;slot.Fps=fps;slot.Temperature=temp;slot.Charging=charging;slot.DecodedRate.Tick();}
             if(id==mainDeviceId){batteryPercent=battery;phoneFps=fps;deviceTemp=temp;isPhoneCharging=charging;latencyMs=rtt;}
         }
         private void ComposeDevices()

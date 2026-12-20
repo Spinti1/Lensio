@@ -93,7 +93,11 @@ async function answer(offer,run){
       if(dc!==channel||typeof event.data!=='string'||event.data.length>32768)return;
       try{const value=JSON.parse(event.data);if(value.kind==='control')controls=controls.then(()=>control(value.values,run)).catch(e=>{if(run===session)showError(e);});}catch(e){showError(e);}
     };
-    dc.onclose=()=>{if(dc===channel&&run===session)state('connecting','Waiting for LensioStudio');};
+    dc.onclose=()=>{
+      if(dc!==channel||run!==session)return;
+      closePeer();
+      state('connecting','Waiting for LensioStudio');
+    };
   };
   stream.getTracks().forEach(track=>pc.addTrack(track,stream));
   await pc.setRemoteDescription(offer);await pc.setLocalDescription(await pc.createAnswer());await gatherIce(pc);

@@ -1,4 +1,4 @@
-import {pumpFrames} from './protocol.js?v=8';
+import {pumpFrames} from './protocol.js?v=10';
 // Used by runtimes that expose MediaStreamTrackProcessor only in dedicated workers.
 self.onmessage=async({data})=>{
   try{
@@ -14,5 +14,6 @@ self.onmessage=async({data})=>{
       if(!response.ok)throw new Error('Local video receiver is unavailable.');
       count++;const elapsed=performance.now()-at;if(elapsed>1000){fps=Math.max(1,Math.min(60,Math.round(count*1000/elapsed)));count=0;at=performance.now();}
     });
+    throw new Error('Web camera ended. Reconnecting…');
   }catch(e){self.postMessage({kind:'error',message:e.message});}
 };

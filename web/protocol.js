@@ -1,11 +1,26 @@
 // One upload and one conversion may overlap. Never accumulate a queue of encoded frames.
-export async function pumpFrames(reader,convert,deliver,stopped=()=>false) {
+export async function pumpFrames(reader,convert,deliver,stopped=()=>false,stallMs=5000) {
   let pending=null;
+  let timestamp,lastFresh=performance.now();
+  const stalled=()=>new Error('Web camera stopped producing frames. Reconnecting…');
   try {
     while(!stopped()) {
-      const {done,value:frame}=await reader.read();if(done)break;
+      let timeout;
+      const {done,value:frame}=await Promise.race([
+        reader.read(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(stalled()),stallMs);})
+      ]).finally(()=>clearTimeout(timeout));
+      if(done)break;
       let payload;
-      try {if(stopped())break;payload=convert(frame);} finally {frame.close();}
+      try {
+        if(stopped())break;
+        if(Number.isFinite(frame.timestamp) && frame.timestamp===timestamp) {
+          if(performance.now()-lastFresh>=stallMs)throw stalled();
+          continue;
+        }
+        timestamp=frame.timestamp;
+        lastFresh=performance.now();
+        payload=convert(frame);
+      } finally {frame.close();}
       payload=await payload;
       if(pending){const error=await pending;pending=null;if(error)throw error;}
       if(stopped())break;

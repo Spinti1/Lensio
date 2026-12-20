@@ -59,7 +59,7 @@ namespace ApexCam {
             return state;
         }
         private void LogWorkspaceError(string action,Exception error) {
-            try{File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"app.log"),DateTime.Now+" - [Workspace] "+action+": "+error.Message+Environment.NewLine);}catch{}
+            StudioLog.Event("Workspace", action + ": " + error.Message);
         }
         private string SaveSourceAsset(ObsLayer layer) {
             if(layer.BitmapImage==null)return null;

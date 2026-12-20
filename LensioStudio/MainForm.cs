@@ -255,7 +255,7 @@ namespace ApexCam
         public MainForm(string settingsDirectory)
         {
             workspaceDirectory=settingsDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LensioStudio");
-            try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.log"), DateTime.Now + " - MainForm OBS Studio start\n"); } catch { }
+            StudioLog.Event("Startup", "LensioStudio started");
             try
             {
                 try { Application.AddMessageFilter(new GlobalWheelFilter()); } catch { }
@@ -267,7 +267,7 @@ namespace ApexCam
             }
             catch (Exception ex)
             {
-                try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash.log"), DateTime.Now + " - MainForm ctor EXCEPTION: " + ex.ToString() + "\n"); } catch { }
+                StudioLog.Error("Startup", ex);
                 throw;
             }
         }
@@ -1858,7 +1858,7 @@ namespace ApexCam
             catch (Exception ex)
             {
                 SafeBeginInvoke(()=>SetPairingStatus("Camera receiver unavailable: "+ex.Message));
-                try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash.log"), DateTime.Now + " - InitializeEngine FATAL: " + ex.ToString() + "\n"); } catch { }
+                StudioLog.Error("Camera receiver", ex);
             }
         }
 

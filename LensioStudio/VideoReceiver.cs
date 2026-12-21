@@ -102,11 +102,16 @@ namespace ApexCam
                             using(var ms=new MemoryStream(packet.JpegBytes))using(var bmp=new Bitmap(ms))DeliverFrame(packet,bmp);
                         }
                     }catch(Exception error){
+                        bool useCpu=decoder!=null&&decoder.IsHardware&&
+                            (error is AvcVideoDecoder.RepeatedGpuFramesException || error.HResult==AvcVideoDecoder.GpuReadbackBusy);
                         if(decoder!=null){decoder.Dispose();decoder=null;}
                         if(packet.Avc){
                             healthyFrames=0;failedRecoveries++;
                             lock(packetGate){avcPackets.Clear();queuedBytes=0;waitingForKey=true;}
-                            if(failedRecoveries<=2){
+                            if(useCpu){
+                                softwareOnly=true;failedRecoveries=0;
+                                LogConnection("H.264 CPU recovery: "+error.Message);RequestKeyframe();
+                            }else if(failedRecoveries<=2){
                                 if(failedRecoveries==2)softwareOnly=true;
                                 LogConnection("H.264 resync "+failedRecoveries+": "+error.Message);RequestKeyframe();
                             }else{

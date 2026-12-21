@@ -6,7 +6,20 @@ using System.Reflection;
 using ApexCam;
 class AvcDecodeSmoke {
  static void Check(bool b,string s){if(!b)throw new Exception(s);}
+ static void VerifyFrameHistory(){
+  var type=typeof(MainForm).Assembly.GetType("ApexCam.DecodedFrameHistory");
+  var observe=type.GetMethod("Observe");
+  var history=Activator.CreateInstance(type,true);
+  Func<ulong,bool> add=value=>(bool)observe.Invoke(history,new object[]{value});
+  for(int i=0;i<60;i++)Check(!add(12),"A static image was mistaken for a GPU loop");
+  for(ulong i=0;i<60;i++)Check(!add(i),"New frames were mistaken for a GPU loop");
+  foreach(ulong value in new ulong[]{101,102,103,101,102,103,101,102,103,101,102})
+   Check(!add(value),"GPU loop detected before the full sequence repeated");
+  Check(add(103),"Repeated three-frame GPU sequence not detected");
+  Console.WriteLine("PASS frame history detects replay without rejecting static or advancing video");
+ }
  static int Main(string[] args){
+  VerifyFrameHistory();
   var type=typeof(MainForm).Assembly.GetType("ApexCam.AvcVideoDecoder");
   foreach(bool gpu in new[]{false,true})foreach(int rotation in new[]{0,90,180,270}){
    int width=args.Length>1?int.Parse(args[1]):1280,height=args.Length>2?int.Parse(args[2]):720;

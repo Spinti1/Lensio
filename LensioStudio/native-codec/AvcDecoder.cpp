@@ -91,8 +91,21 @@ struct Decoder {
    ComPtr<IMFDXGIBuffer> dxgi;if(hardware&&SUCCEEDED(buffer.As(&dxgi))){
     ComPtr<ID3D11Texture2D> texture;UINT index;CHECK(dxgi->GetResource(IID_PPV_ARGS(&texture)));CHECK(dxgi->GetSubresourceIndex(&index));
     D3D11_TEXTURE2D_DESC desc;texture->GetDesc(&desc);if(desc.Format!=DXGI_FORMAT_NV12||desc.Width>8192||desc.Height>8192)return E_INVALIDARG;
+    if(staging){D3D11_TEXTURE2D_DESC current{};staging->GetDesc(&current);if(current.Width!=desc.Width||current.Height!=desc.Height)staging.Reset();}
     if(!staging){desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.MiscFlags=0;desc.ArraySize=1;desc.MipLevels=1;CHECK(device->CreateTexture2D(&desc,nullptr,&staging));}
-    context->CopySubresourceRegion(staging.Get(),0,0,0,0,texture.Get(),index,nullptr);D3D11_MAPPED_SUBRESOURCE mapped{};CHECK(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+    context->CopySubresourceRegion(staging.Get(),0,0,0,0,texture.Get(),index,nullptr);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    // Keep the receiver responsive when a game or another decoder occupies the GPU.
+    const ULONGLONG deadline=GetTickCount64()+200;
+    bool submitted=false;
+    do {
+     hr=context->Map(staging.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&mapped);
+     if(hr!=DXGI_ERROR_WAS_STILL_DRAWING)break;
+     if(!submitted){context->Flush();submitted=true;}
+     if(GetTickCount64()>=deadline)return hr;
+     Sleep(1);
+    } while(true);
+    CHECK(hr);
     hr=Convert(static_cast<BYTE*>(mapped.pData),mapped.RowPitch,desc.Height,rgb,capacity,rotation,outW,outH);context->Unmap(staging.Get(),0);return hr;
    }
    ComPtr<IMFMediaBuffer> contiguous;CHECK(sample->ConvertToContiguousBuffer(&contiguous));BYTE* p;DWORD length;CHECK(contiguous->Lock(&p,nullptr,&length));

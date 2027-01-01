@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity() {
                     onDismissUpdate={service.availableUpdate.value=null},
                     onCheckUpdate={service.checkUpdateNow()},
                     onManualConnect={service.connectToPhoneTarget(it)},
+                    onPairPc={code, target -> service.pairPc(code, target)},
                     onStopStreaming={service.stopStreaming()}
                 )
             }

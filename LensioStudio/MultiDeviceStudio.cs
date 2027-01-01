@@ -112,7 +112,6 @@ namespace ApexCam
             }
             if(receiver!=null)receiver.ActiveDeviceId=id;
             connectedPhoneHost=slot.Connected?slot.Info.Host:null;
-            txtPhoneIp.Text=slot.Info.Host;
             confirmedCameraId=null;cameraCatalogGeneration++;
             selectedLayer=slot.Layer;
             cameraPicker.Text="Choose phone camera...";
@@ -369,7 +368,6 @@ namespace ApexCam
         }
         private void ComposeDevices()
         {
-            if(mjpegReceiver!=null && mjpegReceiver.IsRunning && (receiver==null || !receiver.IsConnected))return;
             if(!workspaceReady || compositionStopped || Interlocked.CompareExchange(ref composing,1,0)!=0)return;
             Bitmap image=null;
             try {

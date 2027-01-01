@@ -96,7 +96,7 @@ namespace ApexCam
             Rectangle screen = Screen.FromControl(this).WorkingArea;
             Size = new Size(Math.Min(1280, screen.Width), Math.Min(760, screen.Height));
             Font = new Font("Segoe UI", 9f);
-            txtPhoneIp.Visible = btnConnectPhone.Visible = panelTelemetry.Visible = false;
+            panelTelemetry.Visible = false;
             lblIpAddress.Visible = lblStatusPill.Visible = false;
             lblBrand.ForeColor = ColorTextPrimary;
             topBarPanel.Paint+=(sender,e)=>LensioBrand.DrawLogo(e.Graphics,new Rectangle(10,3,30,30));

@@ -158,7 +158,7 @@ namespace ApexCam
                         if (parts.Length >= 3)
                         {
                             string phoneIp = parts[1].Trim();
-                            int p = 8080;
+                            int p;
                             int.TryParse(parts[2].Trim(), out p);
                             if (OnPhoneFound != null) OnPhoneFound(phoneIp, p);
                         }

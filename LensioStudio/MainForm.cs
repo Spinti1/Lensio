@@ -93,7 +93,6 @@ namespace ApexCam
         private VirtualCameraBridge vcamBridge;
         private DiscoveryIdentityServer identityServer;
         private DiscoveryBeacon beacon;
-        private MjpegReceiver mjpegReceiver;
 
         // Video state
         private Bitmap currentFrame = null;
@@ -172,7 +171,6 @@ namespace ApexCam
         private float deviceTemp = 32.0f;
         private int latencyMs = 8;
         private int phoneFps = 30;
-        private DateTime lastTelemetryRender = DateTime.MinValue;
 
         // UI Panels & Layout (Classic OBS Studio Layout)
         private Panel topBarPanel;
@@ -180,8 +178,6 @@ namespace ApexCam
         private Label lblStatusPill;
         private DoubleBufferedPanel panelTelemetry;
         private Label lblIpAddress;
-        private TextBox txtPhoneIp;
-        private Button btnConnectPhone;
         private Button btnTopUpdate;
         private Button btnQuickVcam;
 
@@ -420,34 +416,6 @@ namespace ApexCam
                 AutoSize = true
             };
 
-            txtPhoneIp = new TextBox
-            {
-                Text = "",
-                BackColor = ColorButtonDark,
-                ForeColor = ColorTextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Width = 108
-            };
-
-            btnConnectPhone = CreateModernButton("Connect", ColorButtonDark, 0, 12, 96, 32);
-            btnConnectPhone.Click += (s, e) =>
-            {
-                if (mjpegReceiver != null && mjpegReceiver.IsRunning)
-                {
-                    mjpegReceiver.Stop();
-                    hasSceneComposition = true;
-                    btnConnectPhone.Text = "Connect";
-                    btnConnectPhone.BackColor = ColorAccentCyan;
-                    lblStatusPill.Text = " DISCONNECTED (Waiting)";
-                    lblStatusPill.ForeColor = ColorAccentRed;
-                }
-                else
-                {
-                    ConnectToPhone(txtPhoneIp.Text.Trim());
-                }
-            };
-
             btnTopUpdate = CreateModernButton("Check for updates", ColorAccentCyan, 0, 12, 100, 32);
             btnTopUpdate.Click += (s, e) => CheckGitHubUpdate(true);
 
@@ -458,8 +426,6 @@ namespace ApexCam
             topBarPanel.Controls.Add(lblStatusPill);
             topBarPanel.Controls.Add(panelTelemetry);
             topBarPanel.Controls.Add(lblIpAddress);
-            topBarPanel.Controls.Add(txtPhoneIp);
-            topBarPanel.Controls.Add(btnConnectPhone);
             topBarPanel.Controls.Add(btnTopUpdate);
             topBarPanel.Controls.Add(btnQuickVcam);
 
@@ -1783,10 +1749,9 @@ namespace ApexCam
                     {
                         SafeBeginInvoke(() =>
                         {
-                            if (txtPhoneIp.Text != phoneIp) txtPhoneIp.Text = phoneIp;
-                            if (!isConnected && (receiver == null || !receiver.IsConnected) && (mjpegReceiver == null || !mjpegReceiver.IsRunning))
+                            if (!isConnected && (receiver == null || !receiver.IsConnected))
                             {
-                                lblStatusPill.Text = "Phone detected · connecting automatically...";
+                                lblStatusPill.Text = "Phone detected · enter Android pairing code";
                             }
                         });
                     };
@@ -1794,27 +1759,7 @@ namespace ApexCam
                 }
                 catch { }
 
-                mjpegReceiver = new MjpegReceiver();
-                mjpegReceiver.OnConnectionStateChanged += (connected) =>
-                {
-                    SafeBeginInvoke(() =>
-                    {
-                        if (receiver != null && receiver.IsConnected) return;
-                        if (!connected) hasSceneComposition = true;
-                        isConnected = connected;
-                        lblStatusPill.Text = connected ? " CONNECTED (Streaming)" : " DISCONNECTED (Waiting)";
-                        lblStatusPill.ForeColor = connected ? ColorAccentEmerald : ColorAccentRed;
-                        btnConnectPhone.Text = connected ? "Disconnect" : "Connect";
-                        btnConnectPhone.BackColor = connected ? ColorAccentRed : ColorAccentCyan;
-                    });
-                };
-                mjpegReceiver.OnFrameReceived += (rawBmp) =>
-                {
-                    if (receiver != null && receiver.IsConnected) return;
-                    ProcessIncomingFrame(rawBmp, 95, false, 31.0f, mjpegReceiver.CurrentFps, 8);
-                };
-
-                receiver = new VideoReceiver(8556);
+                receiver = new VideoReceiver(8556,true);
                 receiver.OnDeviceConnected += info => SafeBeginInvoke(() => HandlePhoneConnected(info));
                 receiver.OnDeviceConnectionStateChanged += (id,connected) => {
                     if(!connected) SafeBeginInvoke(() => HandlePhoneDisconnected(id));
@@ -1839,17 +1784,12 @@ namespace ApexCam
                             lblStatusPill.Text = " CONNECTED (" + resLabel + ")";
                             lblStatusPill.ForeColor = ColorAccentEmerald;
                         }
-
-                        if (connected && mjpegReceiver != null && mjpegReceiver.IsRunning)
-                        {
-                            mjpegReceiver.Stop();
-                        }
                     });
                 };
                 receiver.OnDeviceFrameReceived += ProcessDeviceFrame;
 
                 receiver.Start();
-                try { if(webCameraBridge==null)webCameraBridge=new WebCameraBridge(receiver.BoundPort,workspaceDirectory);else webCameraBridge.SetVideoPort(receiver.BoundPort);webCameraBridge.Start();
+                try { if(webCameraBridge==null)webCameraBridge=new WebCameraBridge(receiver.BoundPort,workspaceDirectory);else webCameraBridge.SetVideoPort(receiver.BoundPort);webCameraBridge.VideoReceiverSecret=receiver.WebBridgeSecret;webCameraBridge.Start();
                     SafeBeginInvoke(()=>StartEmbeddedReceiver());
                 }
                 catch(Exception webError) { if(webCameraBridge!=null)webCameraBridge.Dispose();webCameraBridge=null;SafeBeginInvoke(()=>SetPairingStatus("Web receiver unavailable: "+webError.Message)); }
@@ -1860,65 +1800,6 @@ namespace ApexCam
                 SafeBeginInvoke(()=>SetPairingStatus("Camera receiver unavailable: "+ex.Message));
                 StudioLog.Error("Camera receiver", ex);
             }
-        }
-
-        private void ConnectToPhone(string phoneIp)
-        {
-            if (string.IsNullOrEmpty(phoneIp)) phoneIp = "";
-            string url = string.Format("http://{0}:8080/video", phoneIp);
-            lblStatusPill.Text = " CONNECTING TO " + phoneIp + "...";
-            lblStatusPill.ForeColor = ColorAccentAmber;
-            if (receiver != null && receiver.IsConnected) return;
-            mjpegReceiver.Connect(url);
-        }
-
-        private void ProcessIncomingFrame(Bitmap rawBmp, int battery, bool isCharging, float temp, int fps, int rtt)
-        {
-            Bitmap processed = VideoFilters.ApplyFiltersAndTransform(
-                rawBmp,
-                currentFilter,
-                receiver != null && receiver.IsConnected ? 1.0f : currentZoom,
-                mirrorH,
-                flipV,
-                brightnessVal,
-                contrastVal,
-                saturationVal,
-                exposureVal,
-                isAutoMode,
-                currentResWidth,
-                currentResHeight,
-                scene
-            );
-
-            if (processed == null) return;
-
-            if (isVirtualCamActive && vcamBridge != null)
-            {
-                vcamBridge.WriteFrame(processed);
-            }
-
-            PublishSceneFrame(processed);
-
-            bool telemetryChanged = (batteryPercent != battery) || (isPhoneCharging != isCharging) || (Math.Abs(deviceTemp - temp) >= 0.5f);
-            batteryPercent = battery;
-            isPhoneCharging = isCharging;
-            deviceTemp = temp;
-            phoneFps = fps;
-            latencyMs = rtt > 0 ? rtt : 8;
-
-            // Coalesce preview refreshes: slow UI rendering must not accumulate delegates.
-            if (Interlocked.CompareExchange(ref previewRefreshPending, 1, 0) != 0) return;
-            SafeBeginInvoke(() =>
-            {
-                Interlocked.Exchange(ref previewRefreshPending, 0);
-                DateTime now = DateTime.UtcNow;
-                if (telemetryChanged || (now - lastTelemetryRender).TotalMilliseconds >= 500)
-                {
-                    lastTelemetryRender = now;
-                    if (panelTelemetry != null) panelTelemetry.Invalidate();
-                }
-                if (previewPanel != null) previewPanel.Invalidate();
-            });
         }
 
         private long currentFrameRevision,previewFrameRevision=-1;
@@ -2397,7 +2278,6 @@ namespace ApexCam
             Cleanup(() => { if (audioStreamer != null) audioStreamer.Dispose(); });
             Cleanup(() => { if (micReceiver != null) micReceiver.Dispose(); });
             Cleanup(() => { if (identityServer != null) identityServer.Dispose(); });
-            Cleanup(() => { if (mjpegReceiver != null) mjpegReceiver.Dispose(); });
             Cleanup(() => { if (beacon != null) beacon.Dispose(); });
             Cleanup(() => { if (embeddedWebReceiver != null) embeddedWebReceiver.Dispose(); });
             Cleanup(() => { if (webCameraBridge != null) webCameraBridge.Dispose(); });

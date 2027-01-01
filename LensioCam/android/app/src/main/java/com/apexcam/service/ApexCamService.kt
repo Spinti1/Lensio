@@ -6,7 +6,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.apexcam.camera.CameraXManager
-import com.apexcam.network.HttpStreamServer
 import com.apexcam.network.NativeStreamSender
 import com.apexcam.network.NsdDiscovery
 import com.apexcam.network.UdpDiscovery
@@ -110,7 +109,6 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
         prefs.edit().putString("last_pc_ip", ip).apply()
     }
 
-    private val httpStreamServer = HttpStreamServer(8080)
     private val nativeSender = NativeStreamSender()
 
     private var pipelineStarted = false
@@ -124,11 +122,11 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
                 codecNegotiationPending=false
                 cameraManager.setHardwareVideo(false);nativeSender.setAvcEnabled(false)
             }
-            cameraManager.checkCaptureHealth(nativeSender.isConnected || httpStreamServer.activeClientCount > 0 ||
+            cameraManager.checkCaptureHealth(nativeSender.isConnected ||
                 (lastStreamConnectedAt > 0 && android.os.SystemClock.elapsedRealtime() - lastStreamConnectedAt < 15000))
             nativeSender.checkHealth()
 
-            val connected = nativeSender.isConnected || httpStreamServer.activeClientCount > 0
+            val connected = nativeSender.isConnected
             if (isStreamConnected.value != connected) {
                 isStreamConnected.value = connected
             }
@@ -136,7 +134,7 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
             fpsState.value = nativeSender.currentFps
             phoneIpState.value = UdpDiscovery.getLocalIpAddress()
 
-            if (!nativeSender.isConnected && httpStreamServer.activeClientCount == 0) {
+            if (!nativeSender.isConnected) {
                 reconnectTicks++
                 val clean = currentServerUrl.removePrefix("ws://").removePrefix("http://").trim()
                 val host = clean.substringBefore(":")
@@ -210,26 +208,13 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
             batteryReceiver.onReceive(this, stickyBattery)
         }
 
-        // Start embedded HTTP server & link with native sender
+        // Identity is sent only after the PC certificate is verified.
         val devicePrefs = getSharedPreferences("lensio_device", MODE_PRIVATE)
         val deviceId = devicePrefs.getString("id",null) ?: java.util.UUID.randomUUID().toString().also {
             devicePrefs.edit().putString("id",it).apply()
         }
         nativeSender.deviceIdentityJson = com.google.gson.Gson().toJson(mapOf(
             "id" to deviceId, "name" to android.os.Build.MODEL, "version" to com.apexcam.BuildConfig.VERSION_NAME,"videoProtocol" to 1,"codecs" to listOf("h264","jpeg")))
-        nativeSender.httpStreamServer = httpStreamServer
-        httpStreamServer.onReconnectRequested = {
-            Log.d(tag, "Cerere de reconectare primita prin HTTP")
-            nativeSender.disconnect()
-        }
-        httpStreamServer.cameraCatalogProvider = {
-            val catalog=com.google.gson.JsonParser.parseString(cameraManager.cameraCatalogJson()).asJsonObject
-            catalog.addProperty("sentFps",nativeSender.currentFps)
-            catalog.addProperty("sentFrames",nativeSender.totalFramesSent)
-            catalog.add("pcAudio",com.google.gson.Gson().toJsonTree(audioReceiverEngine?.diagnostics?:mapOf("running" to false)))
-            catalog.toString()
-        }
-        httpStreamServer.start()
         phoneIpState.value = UdpDiscovery.getLocalIpAddress()
 
         nativeSender.onConnectedHost = { host ->
@@ -252,6 +237,13 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
                             val avc=json.get("videoCodec").asString=="h264" && json.get("videoProtocol")?.asInt==1
                             val enabled=cameraManager.setHardwareVideo(avc);nativeSender.setAvcEnabled(enabled);cameraManager.requestVideoKeyframe()
                         }else if(json.has("videoKeyframe")){cameraManager.requestVideoKeyframe()}
+                        else if(json.has("cameraCatalog")){
+                            val catalog = com.google.gson.JsonParser.parseString(cameraManager.cameraCatalogJson()).asJsonObject
+                            catalog.addProperty("sentFps", nativeSender.currentFps)
+                            catalog.addProperty("sentFrames", nativeSender.totalFramesSent)
+                            catalog.add("pcAudio", com.google.gson.Gson().toJsonTree(audioReceiverEngine?.diagnostics ?: mapOf("running" to false)))
+                            nativeSender.sendCatalog(catalog.toString(), generation)
+                        }
                         else onCameraControlReceived(json)
                     }catch(_:Exception){Log.w(tag,"Ignored invalid camera command")}
                 }
@@ -269,7 +261,7 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
                 // A Wi-Fi interruption must not tear down and recreate a healthy MediaCodec/HAL.
                 // The next peer negotiates its codec; shutdown still releases the camera normally.
                 if(!connected){codecNegotiationPending=false;nativeSender.setAvcEnabled(false)}
-                isStreamConnected.value = connected || httpStreamServer.activeClientCount > 0
+                isStreamConnected.value = connected
             }
         }
 
@@ -297,6 +289,12 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
         return START_NOT_STICKY
     }
     override fun onBind(intent: Intent?): IBinder = binder
+    fun pairPc(code: String, target: String): Boolean {
+        if (!nativeSender.pairPc(code)) return false
+        if (target.isNotBlank()) connectToPhoneTarget(target)
+        return true
+    }
+
     fun connectToPhoneTarget(input: String) {
         val clean = input.removePrefix("ws://").removePrefix("http://").trim()
         val host = clean.substringBefore(":")
@@ -420,7 +418,7 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
 
         // 4. Start local UDP discovery on Wi-Fi (bidirectional)
         udpDiscovery = UdpDiscovery(this)
-        udpDiscovery.isConnectedProvider = { nativeSender.isConnected || httpStreamServer.activeClientCount > 0 }
+        udpDiscovery.isConnectedProvider = { nativeSender.isConnected }
         udpDiscovery.onServerFound = { ip, port ->
             runOnUiThread {
                 if (!nativeSender.isConnected) {
@@ -572,7 +570,6 @@ class ApexCamService : Service(), LifecycleOwner, SignalingClient.SignalingListe
         reconnectHandler.removeCallbacksAndMessages(null)
         runCatching { cameraManager.release() }
         runCatching { nativeSender.close() }
-        runCatching { httpStreamServer.stop() }
         runCatching { if (::udpDiscovery.isInitialized) udpDiscovery.stop() }
         runCatching { nsdDiscovery.stopDiscovery() }
         runCatching { telemetryMonitor.stop() }

@@ -24,7 +24,7 @@ namespace ApexCam {
             qrCanvas.Paint+=(s,e)=>DrawPairingQr(e.Graphics,qrCanvas.ClientRectangle);
             qrCanvas.Click+=(s,e)=>ShowPairingQrLarge();
             pairingQrStatus.Cursor=Cursors.Hand;pairingQrStatus.Click+=(s,e)=>ShowPairingConnectionDetails();
-            var repairMenu=new ContextMenuStrip();repairMenu.Items.Add("Connection details / retry...",null,(s,e)=>ShowPairingConnectionDetails());repairMenu.Items.Add("Install / repair Microsoft WebView2...",null,(s,e)=>RepairWebReceiverRuntime());ApplyMenuTheme(repairMenu);qrCanvas.ContextMenuStrip=repairMenu;qrCanvas.Disposed+=(s,e)=>repairMenu.Dispose();
+            var repairMenu=new ContextMenuStrip();repairMenu.Items.Add("Android pairing code...",null,(s,e)=>ShowAndroidPairingCode());repairMenu.Items.Add("Connection details / retry...",null,(s,e)=>ShowPairingConnectionDetails());repairMenu.Items.Add("Install / repair Microsoft WebView2...",null,(s,e)=>RepairWebReceiverRuntime());ApplyMenuTheme(repairMenu);qrCanvas.ContextMenuStrip=repairMenu;qrCanvas.Disposed+=(s,e)=>repairMenu.Dispose();
             pairingQrPanel.Controls.Add(qrCanvas);pairingQrPanel.Controls.Add(title);pairingQrPanel.Controls.Add(pairingQrStatus);
             qrViewButton=CreateModernButton("Camera",ColorButtonDark,0,3,76,22);
             qrViewButton.Click+=(s,e)=>{showPairingQr=!showPairingQr;LayoutPhoneCards(Math.Max(180,ctrlContent.ClientSize.Width-8));};
@@ -47,7 +47,28 @@ namespace ApexCam {
             using(var dialog=new Form{Text="Connect phones to LensioStudio",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(390,440),BackColor=ColorCardBg,ForeColor=ColorTextPrimary,ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog}){
                 var instruction=new Label{Dock=DockStyle.Top,Height=48,Text="Scan with Android or iPhone, then press Start camera.\nThe same QR connects multiple phones.",TextAlign=ContentAlignment.MiddleCenter};
                 var canvas=new PairingQrCanvas{Dock=DockStyle.Fill,Padding=new Padding(12)};canvas.Paint+=(s,e)=>DrawPairingQr(e.Graphics,Rectangle.Inflate(canvas.ClientRectangle,-12,-12));
-                var done=new Button{Dock=DockStyle.Bottom,Height=32,Text="Done",DialogResult=DialogResult.OK};dialog.Controls.Add(canvas);dialog.Controls.Add(instruction);dialog.Controls.Add(done);dialog.AcceptButton=done;dialog.ShowDialog(this);
+                var android=new Button{Dock=DockStyle.Bottom,Height=34,Text="Android app pairing code"};
+                android.Click+=(s,e)=>ShowAndroidPairingCode();
+                var done=new Button{Dock=DockStyle.Bottom,Height=32,Text="Done",DialogResult=DialogResult.OK};
+                dialog.Controls.Add(canvas);dialog.Controls.Add(instruction);dialog.Controls.Add(android);dialog.Controls.Add(done);dialog.AcceptButton=done;dialog.ShowDialog(this);
+            }
+        }
+        private void ShowAndroidPairingCode() {
+            string code=receiver==null?null:receiver.AndroidPairingCode;
+            if(string.IsNullOrEmpty(code)) {
+                MessageBox.Show(this,"Wait for LensioStudio to finish starting.","Android pairing");
+                return;
+            }
+            using(var dialog=new Form{Text="Android pairing code",StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(500,120),BackColor=ColorCardBg,ForeColor=ColorTextPrimary,
+                FormBorderStyle=FormBorderStyle.FixedDialog,ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false}) {
+                var instruction=new Label{Dock=DockStyle.Top,Height=46,
+                    Text="Paste this code in LensioCam → Settings → Pair PC.\nKeep it private. The code changes when LensioStudio restarts."};
+                var value=new TextBox{Dock=DockStyle.Top,Text=code,ReadOnly=true};
+                var done=new Button{Dock=DockStyle.Bottom,Text="Done",DialogResult=DialogResult.OK};
+                dialog.Controls.Add(value);dialog.Controls.Add(instruction);dialog.Controls.Add(done);
+                dialog.AcceptButton=done;dialog.Shown+=(s,e)=>{value.Focus();value.SelectAll();};
+                dialog.ShowDialog(Form.ActiveForm??this);
             }
         }
         private void LayoutPairingQr(int width,int phones){

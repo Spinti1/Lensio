@@ -150,7 +150,7 @@ fun FloatingControls(
             horizontalAlignment = Alignment.End
         ) {
             Text(
-                text = "IP: $phoneIp:8080",
+                text = "IP: $phoneIp",
                 color = Color(0xFF38BDF8),
                 fontSize = 11.sp,
                 style = MaterialTheme.typography.titleSmall

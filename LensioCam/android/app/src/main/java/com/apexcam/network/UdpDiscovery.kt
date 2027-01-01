@@ -123,7 +123,7 @@ class UdpDiscovery(private val context: Context) {
                     val targets = getSubnetBroadcastAddresses()
 
                     // Announce phone presence
-                    val phoneMsg = "APEXCAM_PHONE|$phoneIp|8080".toByteArray()
+                    val phoneMsg = "APEXCAM_PHONE|$phoneIp|0".toByteArray()
                     // Solicit immediate PC beacon response
                     val discoverMsg = "APEXCAM_DISCOVER".toByteArray()
 

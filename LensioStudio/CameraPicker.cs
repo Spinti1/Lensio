@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -19,15 +18,6 @@ namespace ApexCam
         private ContextMenuStrip cameraMenu;
         private readonly JavaScriptSerializer cameraJson = new JavaScriptSerializer { MaxJsonLength = 128*1024 };
 
-        private sealed class CameraWebClient : WebClient {
-            protected override WebRequest GetWebRequest(Uri uri) {
-                var request=base.GetWebRequest(uri);
-                request.Timeout=2500;
-                var http=request as HttpWebRequest;
-                if(http!=null) { http.ReadWriteTimeout=2500; http.Proxy=null; }
-                return request;
-            }
-        }
         private static string CameraText(Dictionary<string,object> row,string name) {
             object value;
             return row.TryGetValue(name,out value) && value!=null ? Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture) : "";
@@ -63,13 +53,8 @@ namespace ApexCam
             string target=receiver.ActiveDeviceId;
             ThreadPool.QueueUserWorkItem(_ => {
                 try {
-                    string json;
-                    int catalogPort=host=="127.0.0.1" ? AdbTunnel.FindCameraCatalogPort(target) : 8080;
-                    if(catalogPort<=0)throw new InvalidOperationException("No USB catalog tunnel for selected device");
-                    using(var client=new CameraWebClient()) {
-                        client.Encoding=System.Text.Encoding.UTF8;
-                        json=client.DownloadString("http://"+host+":"+catalogPort+"/cameras");
-                    }
+                    string json=RequestPhoneCatalog(target,!showMenu);
+                    if(json==null)throw new InvalidOperationException("Camera list unavailable");
                     var catalog=cameraJson.Deserialize<Dictionary<string,object>>(json);
                     SafeBeginInvoke(() => {
                         if(generation!=cameraCatalogGeneration || host!=connectedPhoneHost || !receiver.IsConnected) return;
@@ -84,6 +69,19 @@ namespace ApexCam
                     });
                 } finally { Interlocked.Exchange(ref cameraFetchPending,0); }
             });
+        }
+        private string RequestPhoneCatalog(string id,bool waitForRefresh) {
+            var connection=receiver;
+            if(connection==null)return null;
+            string previous=connection.CameraCatalog(id), catalog=previous;
+            connection.SendControl(id,"{\"cameraCatalog\":true}");
+            if(previous==null || waitForRefresh) {
+                for(int attempt=0;attempt<30 && object.ReferenceEquals(catalog,previous);attempt++) {
+                    Thread.Sleep(50);
+                    catalog=connection.CameraCatalog(id);
+                }
+            }
+            return catalog;
         }
         private void BuildCameraMenu(Dictionary<string,object> catalog)
         {

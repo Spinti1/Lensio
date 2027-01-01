@@ -13,10 +13,17 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 /** One encoder, one in-flight frame, and socket ownership scoped to a connection generation. */
 class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRealtime() }) {
-    private data class Session(val socket: Socket, val host: String, val port: Int,val generation:Long) {
+    private data class Session(val socket: Socket, val transport: Socket, val host: String, val port: Int,val generation:Long) {
         val output = socket.getOutputStream()
         val outputLock=Any()
         @Volatile var writeStartedAt=0L
@@ -51,7 +58,67 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
     var onConnectedHost: ((String) -> Unit)? = null
     var onPreviewJpeg: ((ByteArray) -> Unit)? = null
     var isPreviewVisible: (() -> Boolean)? = null
-    var httpStreamServer: HttpStreamServer? = null
+    private data class PcPairing(val context: SSLContext, val secret: String)
+    private var pairing: PcPairing? = null
+    private val catalogPending = AtomicBoolean(false)
+
+    fun pairPc(code: String): Boolean {
+        val normalized = code.trim().lowercase(java.util.Locale.ROOT)
+        if (!Regex("[a-f0-9]{64}\\.[a-f0-9]{32}").matches(normalized)) return false
+        val fingerprint = normalized.substringBefore('.').chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+                throw CertificateException("Client certificates are not accepted")
+            }
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val certificate = chain.firstOrNull() ?: throw CertificateException("Missing PC certificate")
+                certificate.checkValidity()
+                val actual = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+                if (!MessageDigest.isEqual(fingerprint, actual)) throw CertificateException("PC does not match pairing code")
+            }
+        }
+        val context = SSLContext.getInstance("TLS")
+        context.init(null, arrayOf<TrustManager>(trust), null)
+        synchronized(stateLock) {
+            if (closed.get()) return false
+            pairing = PcPairing(context, normalized.substringAfter('.'))
+            disconnect()
+        }
+        return true
+    }
+
+    fun sendCatalog(catalog: String, generation: Long) {
+        val owner = session ?: return
+        val bytes = catalog.toByteArray(Charsets.UTF_8)
+        if (owner.generation != generation || bytes.size !in 1..32768 ||
+            !catalogPending.compareAndSet(false, true)) return
+        try {
+            streamExecutor.execute {
+                try {
+                    val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+                    header.put(byteArrayOf(76,74,79,78)).putInt(bytes.size)
+                    synchronized(owner.outputLock) {
+                        if (session !== owner) return@execute
+                        owner.writeStartedAt = clock()
+                        try {
+                            owner.output.write(header.array())
+                            owner.output.write(bytes)
+                            owner.output.flush()
+                        } finally {
+                            owner.writeStartedAt = 0
+                        }
+                    }
+                } catch (_: Exception) {
+                    disconnectSession(owner)
+                } finally {
+                    catalogPending.set(false)
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            catalogPending.set(false)
+        }
+    }
     @Volatile var totalFramesSent = 0L
         private set
     @Volatile var currentFps = 0
@@ -96,6 +163,7 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
         if (host.isBlank()) return
         synchronized(stateLock) {
             if (closed.get()) return
+            val approvedPc = pairing ?: return
             val active = session
             if (!force && (connecting || (active?.host == host && active.port == port))) return
             generation++
@@ -113,9 +181,17 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
                     sock.keepAlive = true
                     sock.sendBufferSize = 64 * 1024
                     sock.connect(InetSocketAddress(host, port), 2500)
-                    val established = Session(sock, host, port,ticket)
-                    deviceIdentityJson?.let { identity ->
-                        val data=identity.toByteArray(Charsets.UTF_8)
+                    sock.soTimeout = 4000
+                    sock.getOutputStream().write(byteArrayOf(76,83,84,49))
+                    val tls = approvedPc.context.socketFactory.createSocket(sock, host, port, true) as SSLSocket
+                    tls.soTimeout = 4000
+                    tls.enabledProtocols = arrayOf("TLSv1.2")
+                    tls.startHandshake()
+                    val established = Session(tls, sock, host, port,ticket)
+                    val identity = com.google.gson.JsonParser.parseString(requireNotNull(deviceIdentityJson)).asJsonObject
+                    identity.addProperty("pairing", approvedPc.secret)
+                    run {
+                        val data=identity.toString().toByteArray(Charsets.UTF_8)
                         require(data.size in 1..4096)
                         val hello=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
                         hello.put(byteArrayOf(65,80,67,73)).putInt(data.size)
@@ -123,6 +199,8 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
                         established.output.write(data)
                         established.output.flush()
                     }
+                    if (tls.getInputStream().read() != 1) throw java.io.IOException("PC rejected pairing")
+                    tls.soTimeout = 0
                     synchronized(stateLock) {
                         if (closed.get() || ticket != generation) { sock.close(); return@execute }
                         pendingSocket = null
@@ -186,8 +264,7 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
     fun sendFrame(imageProxy: ImageProxy, batteryLevel: Int, tempC: Float, isCharging: Boolean = false) {
         val owner = session
         val previewVisible = onPreviewJpeg != null && (isPreviewVisible?.invoke() != false)
-        if (avcEnabled || closed.get() || (owner == null && (httpStreamServer?.activeClientCount ?: 0) == 0 &&
-                !previewVisible) ||
+        if (avcEnabled || closed.get() || (owner == null && !previewVisible) ||
             !busy.compareAndSet(false, true)) {
             imageProxy.close()
             return
@@ -229,8 +306,6 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
                     if (previewVisible) {
                         onPreviewJpeg?.invoke(buffer.toByteArray())
                     }
-                    if ((httpStreamServer?.activeClientCount ?: 0) > 0)
-                        httpStreamServer?.broadcastJpeg(buffer.toByteArray())
                     if (owner != null && session === owner) {
                         val header = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
                         header.put(byteArrayOf(0x41, 0x50, 0x43, 0x4D))
@@ -289,6 +364,7 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
         connecting = false
         currentFps = 0
         // Closing the socket aborts a blocking writer without waiting for its stream monitor.
+        try { old?.transport?.close() } catch (_: Exception) {}
         try { old?.socket?.close() } catch (_: Exception) {}
         try { pendingSocket?.close() } catch (_: Exception) {}
         pendingSocket = null
@@ -302,7 +378,7 @@ class NativeStreamSender(private val clock: () -> Long = { SystemClock.elapsedRe
             onCommandReceived = null
             onConnectionChanged = null
             onConnectedHost = null
-            httpStreamServer = null
+            pairing = null
             onPreviewJpeg = null
             isPreviewVisible = null
             avcExecutor.shutdownNow();avcQueue.clear();onVideoKeyframeRequested=null

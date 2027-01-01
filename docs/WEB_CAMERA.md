@@ -11,7 +11,7 @@ The website runs on Android/iPhone phones. LensioStudio receives the video inter
 
 The native Android APK continues its existing automatic USB (ADB) and Wi-Fi discovery. Scanning the QR opens the web camera on Android as an optional alternative; it does not install the APK. Native and browser capture cannot necessarily use the same physical sensor simultaneously.
 
-After a successful web connection, the phone remembers that PC's pairing room in its own local browser storage. A later visit to the plain LensioCam Web URL can reconnect after Start camera. Scanning another PC's QR selects its room instead. LensioStudio keeps its private receiver key in `%LOCALAPPDATA%\LensioStudio\web-pairing.key`; preserving that file keeps the QR stable across restarts. Do not publish it or share screenshots of a real pairing QR outside your own devices.
+The phone holds its pairing in the open page while the camera runs. Stop or leave the page to end the connection and discard the pairing. Scan the PC's QR again to start another session. Opening the public page alone cannot view a camera or join a PC. LensioStudio keeps its private receiver key in `%LOCALAPPDATA%\LensioStudio\web-pairing.key`; preserving that file keeps the QR stable across restarts. Do not publish it or share screenshots of a real pairing QR outside your own devices.
 
 The phone page contains only the camera preview, **Start camera & connect**, and **Stop**. A small preview status and a message shown only on errors replace the previous setup panels. Camera, resolution, zoom and torch are controlled in LensioStudio on the PC; existing device preferences remain stored.
 

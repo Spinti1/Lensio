@@ -3,20 +3,21 @@ import {gatherIce} from './protocol.js';
 
 const $=id=>document.getElementById(id),video=$('localVideo');
 const start=$('start'),stop=$('stop'),placeholder=$('placeholder'),notice=$('message');
-function saved(key,fallback=''){try{return localStorage.getItem('lensio.'+key)||fallback;}catch{return fallback;}}
-function remember(key,value){try{localStorage.setItem('lensio.'+key,value);}catch{}}
+// Remove pairing and preferences left by older versions of the phone page.
+try {
+  for (const key of ['pairRoom','id','name','camera','resolution']) localStorage.removeItem('lensio.'+key);
+} catch {}
 const scanned=new URLSearchParams(location.hash.slice(1)).get('room');
 const validRoom=value=>/^[a-f0-9]{64}$/.test(value||'');
-const room=validRoom(scanned)?scanned:saved('pairRoom');
+let room=validRoom(scanned)?scanned:'';
 if(scanned)history.replaceState(null,'',location.pathname+location.search);
 if(validRoom(scanned) && (navigator.userAgentData?.platform==='Android' || /\bAndroid\b/i.test(navigator.userAgent))) {
   $('androidInstall')?.showModal?.();
 }
-let id=saved('id');
-if(!id){id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');remember('id',id);}
+const id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const phoneId='web:'+id;
-const name=saved('name',/iPhone|iPad/.test(navigator.userAgent)?'iPhone':/Android/.test(navigator.userAgent)?'Android phone':'Web camera').slice(0,60);
-let resolution=saved('resolution','720'),cameraId='',stream=null,peer=null,channel=null,discovery=null,wake=null;
+const name=/iPhone|iPad/.test(navigator.userAgent)?'iPhone':/Android/.test(navigator.userAgent)?'Android phone':'Web camera';
+let resolution='720',cameraId='',stream=null,peer=null,channel=null,discovery=null,wake=null;
 let session=0,changing=false,controls=Promise.resolve();
 
 function state(phase,text){document.body.dataset.phase=phase;$('state').textContent=text;}
@@ -27,9 +28,11 @@ async function releaseWake(){if(wake){await wake.release().catch(()=>{});wake=nu
 function closePeer(){const previous=peer;peer=null;channel=null;if(previous)previous.close();}
 
 async function stopCamera(){
+  room='';cameraId='';resolution='720';controls=Promise.resolve();
   session++;discovery?.close();discovery=null;closePeer();
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
-  await releaseWake();placeholder.hidden=false;start.disabled=changing;stop.disabled=true;clearNotice();state('off','Camera off');
+  placeholder.hidden=false;start.disabled=changing;stop.disabled=true;clearNotice();state('off','Camera off · scan QR to reconnect');
+  await releaseWake();
 }
 
 async function capture(id,run){
@@ -45,8 +48,7 @@ async function capture(id,run){
     catch(e){if(id&&['OverconstrainedError','NotFoundError'].includes(e.name)){delete constraints.deviceId;constraints.facingMode={ideal:'environment'};next=await navigator.mediaDevices.getUserMedia({video:constraints,audio:false});}else throw e;}
     if(run!==session){next.getTracks().forEach(t=>t.stop());return;}
     stream=next;const track=stream.getVideoTracks()[0];cameraId=track.getSettings().deviceId||'';
-    remember('camera',cameraId);remember('resolution',resolution);
-    track.addEventListener('ended',()=>{if(run===session&&stream?.getVideoTracks()[0]===track){stopCamera().then(()=>{state('error','Camera interrupted');showError(new Error('Camera access ended. Press Start camera & connect to retry.'));});}});
+    track.addEventListener('ended',()=>{if(run===session&&stream?.getVideoTracks()[0]===track){stopCamera().then(()=>{state('error','Camera interrupted');showError(new Error('Camera access ended. Scan the LensioStudio QR to reconnect.'));});}});
     video.srcObject=stream;await video.play();if(run!==session)return;
     const sender=peer?.getSenders().find(s=>s.track?.kind==='video');if(sender)await sender.replaceTrack(track);
     placeholder.hidden=true;stop.disabled=false;await catalog();if(run===session&&stream)await keepAwake();
@@ -82,7 +84,7 @@ async function answer(offer,run){
   state('connecting','Connecting…');
   pc.onconnectionstatechange=()=>{
     if(pc!==peer||run!==session)return;
-    if(pc.connectionState==='connected'){remember('pairRoom',room);clearNotice();state('streaming','Connected');}
+    if(pc.connectionState==='connected'){clearNotice();state('streaming','Connected');}
     else if(pc.connectionState==='disconnected')state('connecting','Reconnecting…');
     else if(pc.connectionState==='failed'){closePeer();discovery?.cancel();state('connecting','Waiting for LensioStudio');showError(new Error('Connection interrupted. Check the phone and PC are on the same Wi-Fi.'));}
   };
@@ -113,15 +115,15 @@ start.addEventListener('click',async()=>{
   discovery?.close();discovery=null;closePeer();controls=Promise.resolve();
   const run=++session;start.disabled=true;stop.disabled=false;state('connecting','Starting camera…');
   try{
-    await capture(saved('camera'),run);if(run!==session)return;
+    await capture(cameraId,run);if(run!==session)return;
     state('connecting','Waiting for LensioStudio');
     discovery=new AutoConnect({endpoint:'https://lensio-connect.pex-am.workers.dev',room,role:'phone',name,
       onRequest:async request=>{try{await answer(request.offer,run);}catch(e){if(run===session){showError(e);discovery?.cancel();state('connecting','Waiting for LensioStudio');}}},
       onGone:()=>{if(run!==session||peer?.connectionState==='connected')return;closePeer();state('connecting','Waiting for LensioStudio');},
       onStatus:text=>{if(run===session&&peer?.connectionState!=='connected'&&/unavailable|disconnected/i.test(text))state('connecting','Reconnecting…');}
     });
-  }catch(e){if(run===session){await stopCamera();state('error','Unable to connect');showError(e);}}
+  }catch(e){if(run===session){await stopCamera();state('error','Unable to connect');showError(new Error((e?.message||String(e))+' Scan the LensioStudio QR to retry.'));}}
 });
 stop.addEventListener('click',stopCamera);
 document.addEventListener('visibilitychange',()=>{if(stream&&document.visibilityState==='visible')keepAwake();});
-addEventListener('pagehide',()=>{session++;discovery?.close();closePeer();if(stream)stream.getTracks().forEach(t=>t.stop());releaseWake();});
+addEventListener('pagehide',()=>{void stopCamera();});

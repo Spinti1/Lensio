@@ -186,10 +186,9 @@ namespace ApexCam {
             string host=slot.Info.Host;if(string.IsNullOrEmpty(host))return;
             System.Threading.ThreadPool.QueueUserWorkItem(_ => {
                 try {
-                    int port=host=="127.0.0.1"?AdbTunnel.FindCameraCatalogPort(id):8080;
-                    if(port<=0)return;
-                    Dictionary<string,object> catalog;
-                    using(var client=new CameraWebClient())catalog=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(client.DownloadString("http://"+host+":"+port+"/cameras"));
+                    string json=RequestPhoneCatalog(id,true);
+                    if(json==null)return;
+                    var catalog=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
                     string active=CameraText(catalog,"activeId");bool flash=false;object cameras;
                     if(catalog.TryGetValue("cameras",out cameras) && cameras is System.Collections.IEnumerable)
                         foreach(object item in (System.Collections.IEnumerable)cameras) {var row=item as Dictionary<string,object>;if(row!=null && CameraText(row,"id")==active)flash=CameraFlag(row,"flash");}

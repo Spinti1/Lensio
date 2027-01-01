@@ -34,8 +34,6 @@ class StudioLayoutSmoke {
             form.Location = new Point(-10000, -10000);
             form.ShowInTaskbar = false;
             form.Show();
-            Check(!((Control)Field(form,"txtPhoneIp")).Visible, "Manual IP must be hidden");
-            Check(!((Control)Field(form,"btnConnectPhone")).Visible, "Manual connect must be hidden");
             Check(typeof(MainForm).GetField("cbBlur",BindingFlags.Instance|BindingFlags.NonPublic)==null,"Blur UI still exists");
             Check(typeof(MainForm).GetField("btnUpdatePhone",BindingFlags.Instance|BindingFlags.NonPublic)==null,"Duplicate updater still exists");
             Check(typeof(MainForm).GetField("addPhone",BindingFlags.Instance|BindingFlags.NonPublic)==null,"Add phone button remains");

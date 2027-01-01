@@ -2,8 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Collections.Generic;
-using System.Net;
-using System.Web.Script.Serialization;
 
 namespace ApexCam
 {
@@ -26,27 +24,8 @@ namespace ApexCam
             return "adb.exe";
         }
 
-        public static int CameraCatalogPort { get; private set; }
         private static readonly object tunnelGate=new object();
-        private static readonly Dictionary<string,int> catalogPorts=new Dictionary<string,int>();
-        public static int FindCameraCatalogPort(string deviceId)
-        {
-            int[] ports;
-            lock(tunnelGate){ports=new int[catalogPorts.Count];catalogPorts.Values.CopyTo(ports,0);}
-            foreach(int port in ports) {
-                try {
-                    var request=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+port+"/cameras");
-                    request.Proxy=null;request.Timeout=700;request.ReadWriteTimeout=700;
-                    using(var response=request.GetResponse())
-                    using(var reader=new StreamReader(response.GetResponseStream())) {
-                        var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
-                        object id;
-                        if(data.TryGetValue("deviceId",out id) && Convert.ToString(id)==deviceId)return port;
-                    }
-                } catch {}
-            }
-            return deviceId!=null && deviceId.StartsWith("legacy:") && ports.Length==1 ? ports[0] : 0;
-        }
+        private static readonly HashSet<string> tunnelDevices=new HashSet<string>();
 
         public static readonly int[] RequiredReversePorts = new int[] { 8556, 44100, 44101 };
 
@@ -75,14 +54,7 @@ namespace ApexCam
                     string serial=parts[0];
                     foreach(int p in RequiredReversePorts)
                         RunCommand(adb,"-s "+serial+" reverse tcp:"+p+" tcp:"+p);
-                    lock(tunnelGate) {
-                        if(!catalogPorts.ContainsKey(serial)) {
-                            int allocated;
-                            if(int.TryParse(RunCommand(adb,"-s "+serial+" forward tcp:0 tcp:8080").Trim(),out allocated))
-                                catalogPorts[serial]=allocated;
-                        }
-                        foreach(int value in catalogPorts.Values){CameraCatalogPort=value;break;}
-                    }
+                    lock(tunnelGate)tunnelDevices.Add(serial);
                     configured=true;
                 }
                 return configured;
@@ -100,12 +72,10 @@ namespace ApexCam
             {
                 string adb = GetAdbPath();
                 lock(tunnelGate) {
-                    foreach(var pair in catalogPorts) {
+                    foreach(var serial in tunnelDevices)
                         foreach(int p in RequiredReversePorts)
-                            RunCommand(adb,"-s "+pair.Key+" reverse --remove tcp:"+p);
-                        RunCommand(adb,"-s "+pair.Key+" forward --remove tcp:"+pair.Value);
-                    }
-                    catalogPorts.Clear();CameraCatalogPort=0;
+                            RunCommand(adb,"-s "+serial+" reverse --remove tcp:"+p);
+                    tunnelDevices.Clear();
                 }
             }
             catch { }

@@ -30,6 +30,8 @@ Each card also shows Camera FPS: newly composed frames for that specific device,
 
 ## Android / iPhone web preview
 
+On the native Android app, update both clients. Open the LensioStudio QR panel, choose **Android app pairing code**, and paste the code in LensioCam under **Settings → Pair PC**. The PC must prove its identity over TLS before the phone sends camera data. The old HTTP video port has been removed. The code changes when LensioStudio restarts.
+
 Use the [latest stable release](https://github.com/Spinti1/Lensio/releases/latest). LensioStudio shows a QR code inside its Camera and Audio panel. Scan that same QR with one or several Android phones or iPhones and press **Start camera & connect**. Each phone appears automatically as its own source. No PC browser window, Add phone button, copied pairing links or return codes are required.
 
 On a small window, select **Scan QR** in the panel header; click the QR to enlarge it. The website runs only on the phones, with just a camera preview, Start camera & connect, and Stop. Keep the phones on the same Wi-Fi, with their camera page visible and screen on. Android's native LensioCam app still connects automatically over Wi-Fi or USB (ADB). Web-camera video is received by an internal Microsoft WebView2 engine; Windows 10/11 with the Evergreen WebView2 Runtime is required. The normal four-camera limit applies across native and web phones together.

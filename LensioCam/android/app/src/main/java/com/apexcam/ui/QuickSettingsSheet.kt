@@ -1,6 +1,9 @@
 package com.apexcam.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,9 +24,13 @@ fun QuickSettingsSheet(
     onResolutionSelected: (String) -> Unit,
     onFpsSelected: (Int) -> Unit,
     onCheckUpdate: () -> Unit = {},
-    onManualConnect: (String) -> Unit
+    onManualConnect: (String) -> Unit,
+    onPairPc: (String, String) -> Boolean
 ) {
     var manualIp by remember { mutableStateOf(currentServerUrl.removePrefix("ws://").substringBefore(":")) }
+
+    var pairingCode by remember { mutableStateOf("") }
+    var pairingError by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -33,6 +40,7 @@ fun QuickSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -42,6 +50,28 @@ fun QuickSettingsSheet(
                 fontSize = 18.sp,
                 style = MaterialTheme.typography.titleMedium
             )
+
+            OutlinedTextField(
+                value = pairingCode,
+                onValueChange = { pairingCode = it.take(128); pairingError = false },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Android pairing code") },
+                supportingText = { Text(if (pairingError) "Check the code and try again." else "Open the QR panel in LensioStudio.") },
+                visualTransformation = PasswordVisualTransformation(),
+                isError = pairingError,
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+            )
+            Button(
+                onClick = {
+                    if (onPairPc(pairingCode, manualIp.trim())) {
+                        pairingCode = ""
+                        onDismiss()
+                    } else pairingError = true
+                },
+                enabled = pairingCode.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Pair PC") }
 
             // Resolution Info (Controlled exclusively from PC)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -126,8 +156,7 @@ fun QuickSettingsSheet(
                     Button(
                         onClick = {
                             val clean = manualIp.trim()
-                            val fullUrl = if (clean.startsWith("ws://")) clean else "ws://$clean:8554"
-                            onManualConnect(fullUrl)
+                            onManualConnect(clean)
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))

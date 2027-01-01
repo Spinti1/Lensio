@@ -45,6 +45,7 @@ fun CameraScreen(
     onDismissUpdate: () -> Unit = {},
     onCheckUpdate: () -> Unit = {},
     onManualConnect: (String) -> Unit,
+    onPairPc: (String, String) -> Boolean,
     onStopStreaming: () -> Unit = {}
 ) {
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
@@ -180,7 +181,7 @@ fun CameraScreen(
                     }
 
                     Text(
-                        text = "Searching automatically. Open LensioStudio on your PC.",
+                        text = "First connection: open Settings → Pair PC.",
                         color = Color(0xFF94A3B8),
                         fontSize = 10.5.sp
                     )
@@ -331,7 +332,8 @@ fun CameraScreen(
                 onResolutionSelected = { },
                 onFpsSelected = { },
                 onCheckUpdate = onCheckUpdate,
-                onManualConnect = onManualConnect
+                onManualConnect = onManualConnect,
+                onPairPc = onPairPc
             )
         }
     }

@@ -10,11 +10,12 @@ class AvcTransportTest {
  private fun awaitConnected(sender:NativeStreamSender){val until=System.nanoTime()+3_000_000_000;while(!sender.isConnected&&System.nanoTime()<until)Thread.sleep(5);assertTrue(sender.isConnected)}
  @Test fun avcHeaderPreservesOrientationTelemetryAndSessionBoundaries(){
   val sender=NativeStreamSender {System.nanoTime()/1_000_000}
+  PairedTestReceiver.pair(sender)
   ServerSocket(0).use { server ->
    server.soTimeout=3000
    try { repeat(3){
     sender.connect("127.0.0.1",server.localPort,true)
-    server.accept().use { peer ->
+    PairedTestReceiver.accept(server).use { peer ->
      peer.soTimeout=3000;awaitConnected(sender)
      val syncRequests=java.util.concurrent.atomic.AtomicInteger()
      sender.onVideoKeyframeRequested={syncRequests.incrementAndGet();Unit}
@@ -37,8 +38,9 @@ class AvcTransportTest {
  }
  @Test fun slowPeerDoesNotBlockEncoderAndWriterCloses(){
   val sender=NativeStreamSender {System.nanoTime()/1_000_000}
+  PairedTestReceiver.pair(sender)
   ServerSocket(0).use { server ->
-   try{sender.connect("127.0.0.1",server.localPort);server.accept().use { peer ->
+   try{sender.connect("127.0.0.1",server.localPort);PairedTestReceiver.accept(server).use { peer ->
     awaitConnected(sender);peer.receiveBufferSize=1024;sender.setAvcEnabled(true)
     val frame=ByteArray(256*1024);val started=System.nanoTime()
     repeat(150){sender.sendAvc(frame,1280,720,0,it%10==0,it*333333L,80,false,25f)}

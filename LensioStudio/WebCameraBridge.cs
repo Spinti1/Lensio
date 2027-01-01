@@ -42,9 +42,10 @@ namespace ApexCam
         }
         private static void rngFill(byte[] bytes){using(var rng=RandomNumberGenerator.Create())rng.GetBytes(bytes);}
         public string ReceiverUrl {get{return "http://127.0.0.1:"+port+"/receiver#token="+token;}}
-        public static string PairingUrl(string room){return "https://spinti1.github.io/Lensio/?v=6#room="+room;}
+        public static string PairingUrl(string room){return "https://spinti1.github.io/Lensio/?v=11#room="+room;}
         public string PairingLink {get{return PairingUrl(pairingRoom);}}
         public bool IsRunning {get{return running;}}
+        internal string VideoReceiverSecret { get; set; }
         public void SetVideoPort(int value){if(running||value<1||value>65535)throw new InvalidOperationException("Invalid receiver port.");videoPort=value;}
         public string EngineUrl {get{return "http://127.0.0.1:"+port+"/engine#token="+token+"&room="+pairingRoom+"&host="+hostProof;}}
         public void Start(){
@@ -127,7 +128,7 @@ namespace ApexCam
             var d=new Device{Id=id,Session=session,Client=client,Catalog=catalog};
             try{
                 lock(gate){if(!running||devices.Count>=4)throw new InvalidOperationException();devices.Add(id,d);}
-                var hello=Encoding.UTF8.GetBytes(Json().Serialize(new{id=id,name=Text(catalog,"name")}));
+                var hello=Encoding.UTF8.GetBytes(Json().Serialize(new{id=id,name=Text(catalog,"name"),bridge=VideoReceiverSecret}));
                 using(var w=new BinaryWriter(client.GetStream(),Encoding.UTF8,true)){w.Write(new byte[]{65,80,67,73});w.Write(hello.Length);w.Write(hello);}
                 new Thread(()=>ReadCommands(d)){IsBackground=true,Name="Lensio-web-controls"}.Start();
             }catch{Remove(id,d);d.Dispose();throw;}

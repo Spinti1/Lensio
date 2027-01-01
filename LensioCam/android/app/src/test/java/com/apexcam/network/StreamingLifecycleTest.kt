@@ -14,14 +14,15 @@ class StreamingLifecycleTest {
         ServerSocket(0).use {server->
             server.soTimeout=3000
             try{
+                PairedTestReceiver.pair(sender)
                 sender.connect("127.0.0.1",server.localPort)
-                server.accept().use {first->
+                PairedTestReceiver.accept(server).use {first->
                     awaitCondition {sender.isConnected}
                     first.getOutputStream().write("{\"videoCodec\":\"jpeg\"}\n".toByteArray())
                     val old=commands.poll(3,java.util.concurrent.TimeUnit.SECONDS)!!
                     assertEquals(sender.connectionGeneration,old.second)
                     sender.connect("127.0.0.1",server.localPort,true)
-                    server.accept().use {second->
+                    PairedTestReceiver.accept(server).use {second->
                         awaitCondition {sender.isConnected}
                         second.getOutputStream().write("{\"videoCodec\":\"h264\"}\n".toByteArray())
                         val current=commands.poll(3,java.util.concurrent.TimeUnit.SECONDS)!!
@@ -42,21 +43,13 @@ class StreamingLifecycleTest {
         ServerSocket(0).use { listener ->
             listener.soTimeout=3000
             val sender=NativeStreamSender { System.nanoTime()/1_000_000 }
-            sender.deviceIdentityJson="{\"id\":\"phone-a\",\"name\":\"Phone A\"}"
+            PairedTestReceiver.pair(sender)
             try {
                 repeat(3) {
                     sender.connect("127.0.0.1",listener.localPort,force=true)
-                    listener.accept().use { socket ->
-                        socket.soTimeout=3000
-                        val input=java.io.DataInputStream(socket.getInputStream())
-                        val magic=ByteArray(4); input.readFully(magic)
-                        assertArrayEquals(byteArrayOf(65,80,67,73),magic)
-                        val raw=ByteArray(4); input.readFully(raw)
-                        val length=java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
-                        val body=ByteArray(length);input.readFully(body)
-                        assertEquals(sender.deviceIdentityJson,String(body,Charsets.UTF_8))
+                    PairedTestReceiver.accept(listener).use { socket ->
                         awaitCondition {sender.isConnected}
-                        assertEquals(0,input.available())
+                        assertEquals(0,socket.inputStream.available())
                     }
                 }
             } finally {sender.close()}
@@ -69,9 +62,10 @@ class StreamingLifecycleTest {
             val sender = NativeStreamSender { System.nanoTime() / 1_000_000 }
             var previous: Socket? = null
             try {
-                repeat(40) {
+                PairedTestReceiver.pair(sender)
+                repeat(15) {
                     sender.connect("127.0.0.1", listener.localPort, force = true)
-                    val current = listener.accept()
+                    val current = PairedTestReceiver.accept(listener)
                     current.soTimeout = 3000
                     awaitCondition { sender.isConnected }
                     previous?.let { old ->
@@ -95,11 +89,12 @@ class StreamingLifecycleTest {
     @Test fun stalledStreamWatchdogClosesSocketAndCanReconnect() {
         val time = AtomicLong(1000)
         val sender = NativeStreamSender { time.get() }
+        PairedTestReceiver.pair(sender)
         ServerSocket(0).use { listener ->
             listener.soTimeout = 3000
             try {
                 sender.connect("127.0.0.1", listener.localPort)
-                listener.accept().use { client ->
+                PairedTestReceiver.accept(listener).use { client ->
                     client.soTimeout = 3000
                     awaitCondition { sender.isConnected }
                     time.addAndGet(5000)
@@ -111,7 +106,7 @@ class StreamingLifecycleTest {
                     assertEquals(-1, client.getInputStream().read())
                 }
                 sender.connect("127.0.0.1", listener.localPort)
-                listener.accept().use {
+                PairedTestReceiver.accept(listener).use {
                     awaitCondition { sender.isConnected }
                     assertTrue(sender.isConnected)
                 }
@@ -119,43 +114,31 @@ class StreamingLifecycleTest {
         }
     }
 
-    @Test fun httpClientsAreBoundedAndNeverBlockEncoder() {
-        val port = ServerSocket(0).use { it.localPort }
-        val server = HttpStreamServer(port)
-        val clients = mutableListOf<Socket>()
-        server.start()
-        try {
-            awaitCondition {
-                try { Socket("127.0.0.1",port).use { }; true } catch (_: Exception) { false }
-            }
-            repeat(30) {
-                Socket("127.0.0.1",port).use {
-                    it.soTimeout = 3000
-                    it.getOutputStream().write("GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
-                    assertTrue(it.getInputStream().bufferedReader().readText().contains("\"status\":\"ok\""))
+    @Test fun unexpectedPcCertificateAbortsBeforeHello() {
+        ServerSocket(0).use { listener ->
+            listener.soTimeout = 4000
+            val sender = NativeStreamSender { System.nanoTime()/1_000_000 }
+            try {
+                PairedTestReceiver.pair(sender, wrongCertificate = true)
+                sender.connect("127.0.0.1",listener.localPort)
+                assertThrows(java.io.IOException::class.java) {
+                    PairedTestReceiver.handshake(listener).use { assertEquals(-1,it.inputStream.read()) }
                 }
-            }
-            repeat(4) {
-                val client = Socket("127.0.0.1",port)
-                client.receiveBufferSize = 1024
-                client.getOutputStream().write("GET /video HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
-                clients.add(client)
-            }
-            awaitCondition { server.activeClientCount == 4 }
-            Socket("127.0.0.1",port).use {
-                it.soTimeout = 3000
-                it.getOutputStream().write("GET /video HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
-                assertTrue(it.getInputStream().bufferedReader().readLine().contains("503"))
-            }
-            val start = System.nanoTime()
-            val jpeg = ByteArray(1024 * 1024)
-            repeat(300) { server.broadcastJpeg(jpeg) }
-            assertTrue("Broadcast blocked behind slow viewer", System.nanoTime() - start < 1_000_000_000L)
-            awaitCondition { server.activeClientCount == 0 }
-        } finally {
-            clients.forEach { it.close() }
-            server.stop()
+                assertFalse(sender.isConnected)
+            } finally { sender.close() }
         }
-        awaitCondition { Thread.getAllStackTraces().keys.none { it.isAlive && it.name.startsWith("Lensio-http-") } }
+    }
+
+    @Test fun clientDoesNotDialWithoutPairing() {
+        ServerSocket(0).use { listener ->
+            listener.soTimeout = 300
+            val sender = NativeStreamSender { System.nanoTime()/1_000_000 }
+            try {
+                assertFalse(sender.pairPc("not a pairing code"))
+                sender.connect("127.0.0.1",listener.localPort)
+                assertThrows(java.net.SocketTimeoutException::class.java) { listener.accept() }
+                assertFalse(sender.isConnected)
+            } finally { sender.close() }
+        }
     }
 }

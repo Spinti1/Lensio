@@ -15,7 +15,7 @@ namespace ApexCam
 
         private readonly object clientLock = new object();
         private TcpClient currentClient = null;
-        private NetworkStream clientStream = null;
+        private Stream clientStream = null;
         private long currentSessionId = 0;
 
         private class FramePacket
@@ -38,6 +38,7 @@ namespace ApexCam
 
         public event Action<Bitmap, int, bool, float, int, int> OnFrameReceived;
         public event Action<bool> OnConnectionStateChanged;
+        public event Action<string> OnCameraCatalog;
 
         public volatile string ActiveCodec="JPEG";
         private int framesCount = 0;
@@ -58,18 +59,18 @@ namespace ApexCam
             }
         }
 
-        public void Adopt(TcpClient client, byte[] firstMagic)
+        public void Adopt(TcpClient client, byte[] firstMagic, Stream stream, bool secure)
         {
             isRunning=true;
             long sessionId;
             lock(clientLock) {
                 sessionId=++currentSessionId;
                 currentClient=client;
-                clientStream=client.GetStream();
+                clientStream=stream;
             }
             decodeThread=new Thread(DecodeLoop) {IsBackground=true, Name="Lensio-device-decode"};
             decodeThread.Start();
-            new Thread(() => HandleClientSession(client,sessionId,firstMagic)) {IsBackground=true,Name="Lensio-device-read"}.Start();
+            new Thread(() => HandleClientSession(client,sessionId,firstMagic,stream,secure)) {IsBackground=true,Name="Lensio-device-read"}.Start();
         }
 
         private void RequestKeyframe(){if((DateTime.UtcNow-lastKeyRequest).TotalMilliseconds<1000)return;lastKeyRequest=DateTime.UtcNow;SendControl("{\"videoKeyframe\":true}");}
@@ -138,12 +139,10 @@ namespace ApexCam
             if(key)RequestKeyframe();frameReadyEvent.Set();
         }
 
-        private void HandleClientSession(TcpClient client, long sessionId, byte[] firstMagic = null)
+        private void HandleClientSession(TcpClient client, long sessionId, byte[] firstMagic, Stream stream, bool secure)
         {
-            NetworkStream stream = null;
             try
             {
-                stream = client.GetStream();
                 while (isRunning && client.Connected)
                 {
                     if (sessionId != Interlocked.Read(ref currentSessionId))
@@ -158,6 +157,17 @@ namespace ApexCam
                     if(firstMagic!=null) { Buffer.BlockCopy(firstMagic,0,magic,0,4); firstMagic=null; }
                     else if (!ReadExact(stream, magic, 4)) break;
 
+                    if(secure && magic[0]==76 && magic[1]==74 && magic[2]==79 && magic[3]==78) {
+                        var lengthBytes=new byte[4];
+                        if(!ReadExact(stream,lengthBytes,4))break;
+                        int length=BitConverter.ToInt32(lengthBytes,0);
+                        if(length<1 || length>32768)break;
+                        var payload=new byte[length];
+                        if(!ReadExact(stream,payload,length))break;
+                        var handler=OnCameraCatalog;
+                        if(handler!=null)handler(Encoding.UTF8.GetString(payload));
+                        continue;
+                    }
                     bool avc=magic[0]==76&&magic[1]==72&&magic[2]==50&&magic[3]==52;
                     while (!avc && (magic[0] != 0x41 || magic[1] != 0x50 || magic[2] != 0x43 || magic[3] != 0x4D))
                     {
@@ -253,7 +263,7 @@ namespace ApexCam
             StudioLog.Event("Connection", message);
         }
 
-        private bool ReadExact(NetworkStream stream, byte[] buffer, int count)
+        private bool ReadExact(Stream stream, byte[] buffer, int count)
         {
             int totalRead = 0;
             while (totalRead < count)
